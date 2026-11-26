@@ -3,7 +3,7 @@ Contributors: wpformation
 Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 2.10.1
 Requires PHP: 8.1
 License: GPLv2 or later
