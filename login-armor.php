@@ -11,7 +11,7 @@
  * Plugin Name: Login Armor
  * Plugin URI:  https://wpformation.com/login-armor
  * Description: Hide your login URL, block brute force attacks, harden WordPress, and monitor all admin activity.
- * Version:     2.11.0
+ * Version:     2.11.1
  * Author:      Fabrice Ducarme
  * Author URI:  https://wpformation.com
  * License:     GPLv2 or later
@@ -29,7 +29,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Plugin constants.
-define( 'LOGIN_ARMOR_VERSION', '2.11.0' );
+define( 'LOGIN_ARMOR_VERSION', '2.11.1' );
 define( 'LOGIN_ARMOR_FILE', __FILE__ );
 define( 'LOGIN_ARMOR_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOGIN_ARMOR_URL', plugin_dir_url( __FILE__ ) );

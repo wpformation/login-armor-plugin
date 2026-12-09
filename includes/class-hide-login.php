@@ -74,9 +74,36 @@ class HideLogin {
 	private bool $postpass_passthrough = false;
 
 	/**
+	 * True when this request came in through the custom slug (case 2 of
+	 * intercept_request()). Its visitor already holds the hidden address, so
+	 * a redirect may name it (2.11.1): see visitor_holds_slug().
+	 *
+	 * @since 2.11.1
+	 * @var bool
+	 */
+	private bool $slug_request = false;
+
+	/**
+	 * True while core runs wp-login.php for a visitor who did not come
+	 * through the slug: the password-protected post pass, and wp-login.php
+	 * served in safe mode. get_login_url() then answers wp-login.php
+	 * (2.11.1), because its callers (two-factor, its screens, a third party)
+	 * build on it directly and none of the URL filters sees that URL.
+	 *
+	 * Static because get_login_url() is. Reset by the constructor: one module
+	 * per request in production, a fresh one per case in the offline suite.
+	 *
+	 * @since 2.11.1
+	 * @var bool
+	 */
+	private static bool $withhold_slug = false;
+
+	/**
 	 * Constructor. Sets up hooks if a custom slug is configured.
 	 */
 	public function __construct() {
+		self::$withhold_slug = false;
+
 		$enabled = (int) get_option( self::OPTION_ENABLED, 0 );
 		if ( 1 !== $enabled ) {
 			return;
@@ -283,6 +310,7 @@ class HideLogin {
 			// request too, which is not optional: see the comment there.
 			if ( $la_safe_mode ) {
 				$this->safe_mode_passthrough = true;
+				self::$withhold_slug        = true;
 				return;
 			}
 			// 2.8.0: core redirects a recovery-mode link to wp-login.php when
@@ -329,7 +357,8 @@ class HideLogin {
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( $slug_match || $query_match ) {
-			$pagenow = 'wp-login.php';
+			$this->slug_request = true;
+			$pagenow            = 'wp-login.php';
 			$this->maybe_begin_recovery_mode();
 			return;
 		}
@@ -349,6 +378,7 @@ class HideLogin {
 			// 2.7.0 - same passthrough as case 1.
 			if ( $la_safe_mode ) {
 				$this->safe_mode_passthrough = true;
+				self::$withhold_slug        = true;
 				return;
 			}
 			$this->wp_login_php = true;
@@ -518,6 +548,18 @@ class HideLogin {
 			$target .= ':' . (int) $home_parts['port'];
 		}
 		$target .= $request_uri;
+
+		// 2.11.1: this redirect carries the visitor's own URI to the canonical
+		// host, unchanged. Until now it went through filter_wp_redirect() like
+		// any other, which turns every "wp-login.php" into the slug: on a site
+		// that answers on a second hostname (www and apex, an alias domain)
+		// with no server-level redirect, `/wp-login.php` asked on that second
+		// host came back as a 301 to the hidden address. One request, no
+		// account, and the URL this module exists to hide was out; any URI
+		// naming wp-login.php did the same (`/?x=wp-login.php`). Reported by
+		// Romain Allard. Without the rewrite, the target is the canonical
+		// host's own /wp-login.php, which answers the 404.
+		remove_filter( 'wp_redirect', array( $this, 'filter_wp_redirect' ), 10 );
 
 		$this->refuse_page_cache();
 		wp_safe_redirect( $target, 301 );
@@ -803,6 +845,10 @@ class HideLogin {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.NonceVerification.Recommended -- Presence tests only; core's postpass handler validates the field itself.
 		if ( $this->wp_login_php && 'postpass' === $action && isset( $_POST['post_password'] ) && ! isset( $_GET['key'] ) && ! isset( $_GET['checkemail'] ) ) {
 			$this->postpass_passthrough = true;
+			// 2.11.1: wp-login.php still fires login_init for this request, and
+			// two-factor answered a crafted ?login-armor-2fa=verify with a
+			// redirect built on get_login_url(): the slug, to anyone.
+			self::$withhold_slug = true;
 			return;
 		}
 
@@ -945,7 +991,35 @@ class HideLogin {
 		if ( false !== strpos( $location, 'https://wordpress.com/wp-login.php' ) ) {
 			return $location;
 		}
+		// 2.11.1: a redirect is rewritten only for a visitor who already holds
+		// the slug. Every redirect target used to be, and a target is often
+		// the visitor's own input: wp-comments-post.php sends an anonymous
+		// commenter to the `redirect_to` of the form, so posting one comment
+		// with redirect_to=/wp-login.php, on any site whose comments are open
+		// (WordPress's default), came back with the hidden address in the
+		// Location header. Any plugin that redirects to a URL from the request
+		// did the same. Core never needs this rewrite for anyone else: the
+		// login links it builds for them go through site_url(), which is
+		// filtered at the source. What stays wp-login.php answers the 404.
+		if ( ! $this->visitor_holds_slug() ) {
+			return $location;
+		}
 		return $this->rewrite_login_url( $location );
+	}
+
+	/**
+	 * Whether the visitor behind this request already holds the slug (2.11.1).
+	 *
+	 * Two cases only: the request came in through the slug, or the visitor is
+	 * signed in (the toolbar's log-out link names the slug anyway). Same rule
+	 * as LockoutPage::render_on_trigger() since 2.8.0: the slug is named only
+	 * to whoever reached it.
+	 */
+	private function visitor_holds_slug(): bool {
+		if ( $this->slug_request ) {
+			return true;
+		}
+		return function_exists( 'is_user_logged_in' ) && is_user_logged_in();
 	}
 
 	/**
@@ -1264,7 +1338,10 @@ class HideLogin {
 	public static function get_login_url(): string {
 		$slug    = (string) get_option( self::OPTION_SLUG, '' );
 		$enabled = 1 === (int) get_option( self::OPTION_ENABLED, 0 );
-		if ( '' === $slug || ! $enabled ) {
+		// 2.11.1: not while core runs wp-login.php for someone who did not come
+		// through the slug (see $withhold_slug). wp_login_url() then stays
+		// wp-login.php: the URL filters leave it alone during both passes.
+		if ( '' === $slug || ! $enabled || self::$withhold_slug ) {
 			return wp_login_url();
 		}
 		if ( get_option( 'permalink_structure' ) ) {
@@ -1578,6 +1655,18 @@ class HideLogin {
 			return $url;
 		}
 		if ( $this->postpass_passthrough ) {
+			return $url;
+		}
+		// 2.11.1: safe mode serves wp-login.php to whoever asks, because the
+		// person who armed it has lost the slug. Every URL on that page was
+		// still rewritten: the form posted to the slug and "Lost your
+		// password?" linked to it, so any visitor read the hidden address in
+		// the source of wp-login.php, and an anonymous /wp-admin/ was sent to
+		// it by core's auth_redirect(). The address outlived safe mode. While
+		// safe mode is armed, only a request that came through the slug sees
+		// it; everything else keeps wp-login.php, which answers until the
+		// line is removed from wp-config.php.
+		if ( ! $this->slug_request && LoginArmor::is_safe_mode() ) {
 			return $url;
 		}
 		if ( str_contains( $url, 'action=postpass' ) ) {

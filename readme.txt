@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.0
+Stable tag: 2.11.1
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -289,6 +289,15 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.1 =
+Security release: an anonymous visitor could obtain the hidden login address through a redirect. Updating is recommended for every site that uses the hidden login address. No setting changes.
+
+* Security - On a site that also answers on a second hostname (www and non-www, an alias domain) without a server redirect, /wp-login.php asked on that hostname redirected to the hidden login address. It now redirects to /wp-login.php on the main hostname, which answers 404. Reported by Romain Allard, thank you.
+* Security - A redirect whose target came from the visitor, such as the redirect_to field of the comment form, turned wp-login.php into the hidden address. A redirect now names it only to a visitor who came through it or is signed in.
+* Security - Safe mode: wp-login.php and the redirect of an anonymous /wp-admin/ no longer show the hidden address. A password reset requested through wp-login.php in safe mode must be completed while safe mode is on.
+* Security - With two-factor authentication on, a crafted password-protected post request sent to wp-login.php was answered with a redirect to the hidden address. It now redirects to /wp-login.php.
+* Changed - A third-party plugin that sends anonymous visitors to a hard-coded /wp-login.php now leaves them on the 404 page. Build login links with wp_login_url(), which still leads to the hidden address.
+
 = 2.11.0 =
 Three new protections, fixes from two security audits, and the Divi 5 fix. Updating is recommended for every site.
 
@@ -316,19 +325,10 @@ Security release: ten fixes from a security audit of 2.10.0. Updating is recomme
 * Security - Bot challenge: the request limit counts IPv6 addresses per /64 network.
 * Security - Two-factor: an account that uses an authenticator app is no longer offered the e-mail code, unless its app secret can no longer be read. Confirming a reset requires the right to edit that account, and the confirmation never goes to the account being reset.
 
-= 2.10.0 =
-Fixes from an audit of 2.9.0, and what a real headless back end asked for. Works the same on any site.
-
-* Fixed - A lockout reached through the hidden login form now logs the attempt that triggered it, opens the brute-force incident and sends the lockout alert. The lockout page used to end the request before any of them ran.
-* Fixed - The REST gate of a locked address also refuses /wp/v2/users when the route comes in a POST body, with a method override, or as an embedded author (_embed, batch).
-* Fixed - Application passwords: concurrent refusals could go past the 20 log rows per hour, two passwords used at once could lose a day of learning, switching monitoring back on did not resume the pending review, and a missing table lost uses without repairing itself.
-* Fixed - `wp option update` with the string "false" switched a module ON. Boolean settings are now stored as 1 or 0; on update, a stored "false" is kept as what the site was doing (logged in the Activity Log), and "false" switches off from then on.
-* New - With WPS Hide Login or Rename wp-login.php active, the hidden login address is refused, or stands down with a notice: never two at once.
-* New - Optional system-log lines for fail2ban (Settings > Brute force), documented in the FAQ.
-* New - The scheduled digest can go to its own e-mail address, without incident mail.
-* New - `define( 'LOGIN_ARMOR_CLI_HIDE_SLUG', true );` keeps the hidden address out of `wp login-armor status` (shown with `--show-slug`).
-
 == Upgrade Notice ==
+
+= 2.11.1 =
+Security: an anonymous visitor could obtain the hidden login address through a redirect (second hostname, comment form, safe mode, protected posts with two-factor). Recommended for every site that uses the hidden login address.
 
 = 2.11.0 =
 New: root .htaccess created on Apache and LiteSpeed, slow distributed attacks, unreadable authenticator secret. Security fixes from two audits. Blocked networks imported in CIDR become active on update. Fixes the Divi 5 editor with "Hide WordPress version".
