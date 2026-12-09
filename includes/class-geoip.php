@@ -847,10 +847,13 @@ class GeoIP {
 		if ( ! preg_match( '/^[A-Z]{2}$/', $code ) ) {
 			return '';
 		}
-		$base  = 0x1F1E6; // Regional Indicator Symbol Letter A.
-		$flag  = '';
-		$flag .= mb_chr( $base + ( ord( $code[0] ) - ord( 'A' ) ), 'UTF-8' );
-		$flag .= mb_chr( $base + ( ord( $code[1] ) - ord( 'A' ) ), 'UTF-8' );
+		// Regional Indicator Symbol Letters A..Z are U+1F1E6..U+1F1FF, whose
+		// UTF-8 form is F0 9F 87 A6..BF: only the last byte varies. Written as
+		// bytes, not with mb_chr(): mbstring is optional in PHP and WordPress
+		// polyfills mb_chr() only from 7.1, below the plugin's 6.8 minimum.
+		$prefix = "\xF0\x9F\x87";
+		$flag   = $prefix . chr( 0xA6 + ( ord( $code[0] ) - ord( 'A' ) ) );
+		$flag  .= $prefix . chr( 0xA6 + ( ord( $code[1] ) - ord( 'A' ) ) );
 		return $flag;
 	}
 

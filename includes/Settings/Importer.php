@@ -559,6 +559,10 @@ final class Importer {
 			$state['errors'][] = self::issue( 'activity_webhook.url', __( 'the activity webhook is enabled but has no URL (export with "include webhook URLs" or set it on this site first)', 'login-armor' ) );
 			return;
 		}
+		// 2.11.0: the class lives with the Activity Log module, off by default.
+		if ( $enabled && ! class_exists( WebhookDispatcher::class, false ) ) {
+			require_once LOGIN_ARMOR_DIR . 'includes/ActivityLog/WebhookDispatcher.php';
+		}
 		if ( $enabled && '' === (string) get_option( WebhookDispatcher::OPTION_SECRET, '' ) ) {
 			$state['warnings'][] = self::issue( 'activity_webhook', __( 'the signing secret is never transferred: this site will generate its own on first use; copy it to your SIEM from the Activity tab.', 'login-armor' ) );
 		}

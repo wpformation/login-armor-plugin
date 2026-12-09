@@ -82,6 +82,7 @@ class PasswordPolicy {
 		add_filter( 'registration_errors', [ $this, 'on_registration_errors' ], 10, 1 );
 		add_action( 'user_profile_update_errors', [ $this, 'on_profile_update_errors' ], 10, 3 );
 		add_action( 'validate_password_reset', [ $this, 'on_validate_password_reset' ], 10, 2 );
+		add_filter( 'rest_pre_insert_user', [ $this, 'validate_rest_password' ], 10, 2 );
 
 		// Track the moment a password actually changes, for expiration.
 		add_action( 'after_password_reset', [ $this, 'stamp_after_reset' ], 10, 1 );
@@ -301,6 +302,42 @@ class PasswordPolicy {
 		}
 	}
 
+	/**
+	 * Validate a password supplied through the Users REST controller.
+	 *
+	 * REST bypasses the form-specific core hooks above, but must obey the
+	 * same policy before WordPress persists its password hash.
+	 *
+	 * @param mixed $prepared_user User data prepared by the REST controller.
+	 * @param mixed $request       REST request containing the raw password.
+	 * @return mixed
+	 */
+	public function validate_rest_password( $prepared_user = null, $request = null ) {
+		if ( is_wp_error( $prepared_user ) || ! $request instanceof \WP_REST_Request || ! $request->has_param( 'password' ) ) {
+			return $prepared_user;
+		}
+		$password = $request->get_param( 'password' );
+		if ( ! is_string( $password ) || '' === $password ) {
+			return $prepared_user;
+		}
+		$login = is_object( $prepared_user ) && isset( $prepared_user->user_login ) ? (string) $prepared_user->user_login : '';
+		if ( '' === $login && is_object( $prepared_user ) && isset( $prepared_user->ID ) ) {
+			// An update carries the ID only: the policy still needs the login,
+			// for the rule that refuses a password containing it.
+			$existing = get_userdata( (int) $prepared_user->ID );
+			$login    = $existing instanceof \WP_User ? (string) $existing->user_login : '';
+		}
+		$messages = self::validate( $password, $login );
+		if ( array() !== $messages ) {
+			$error = new \WP_Error( 'login_armor_password_policy', (string) array_shift( $messages ), array( 'status' => 400 ) );
+			foreach ( $messages as $message ) {
+				$error->add( 'login_armor_password_policy', $message );
+			}
+			return $error;
+		}
+		return $prepared_user;
+	}
+
 	// ------------------------------------------------------------------
 	// Expiration tracking
 	// ------------------------------------------------------------------
@@ -336,8 +373,11 @@ class PasswordPolicy {
 		if ( $user_id <= 0 ) {
 			return;
 		}
-		if ( '' === self::candidate_password() ) {
-			return; // No password field submitted: nothing changed.
+		// REST and profile edits both reach this action. The hash comparison is
+		// authoritative; pass1 alone can be injected without a password change.
+		$user = get_userdata( $user_id );
+		if ( ! $old_user_data instanceof \WP_User || ! $user instanceof \WP_User || (string) $old_user_data->user_pass === (string) $user->user_pass ) {
+			return;
 		}
 		update_user_meta( $user_id, self::META_SET_AT, time() );
 	}

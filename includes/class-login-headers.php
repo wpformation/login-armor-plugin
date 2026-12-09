@@ -113,8 +113,101 @@ class LoginHeaders {
 		if ( is_admin() || headers_sent() ) {
 			return;
 		}
-		foreach ( self::build_sitewide_headers() as $name => $value ) {
-			header( $name . ': ' . $value );
+		self::emit( self::build_sitewide_headers(), false );
+	}
+
+	/**
+	 * The values core's send_frame_options_header() sets on wp-login.php,
+	 * header name lowercased. Checked against WordPress 6.8 to 7.1.3.
+	 */
+	private const CORE_LOGIN_DEFAULTS = array(
+		'x-frame-options'         => 'SAMEORIGIN',
+		'content-security-policy' => "frame-ancestors 'self';",
+	);
+
+	/**
+	 * Referrer policies at least as strict as Login Armor's. Core sends a
+	 * Referrer-Policy on wp-login.php itself (wp_admin_headers(), filtered by
+	 * admin_referrer_policy), so a value there is not proof the site chose it
+	 * for the login page: anything weaker is replaced, or the hidden address
+	 * would leave as a Referer.
+	 */
+	private const STRICT_REFERRER_POLICIES = array( 'no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin' );
+
+	/**
+	 * Browsers use the last recognised policy across all lines and comma lists.
+	 *
+	 * @since 2.11.0
+	 * @param string[] $values Referrer-Policy values in response order.
+	 */
+	private static function has_strict_referrer_policy( array $values ): bool {
+		foreach ( array_reverse( explode( ',', implode( ',', $values ) ) ) as $token ) {
+			$policy = strtolower( trim( $token ) );
+			if ( in_array( $policy, self::STRICT_REFERRER_POLICIES, true ) ) {
+				return true;
+			}
+			if ( in_array( $policy, array( 'unsafe-url', 'origin', 'origin-when-cross-origin', 'no-referrer-when-downgrade' ), true ) ) {
+				return false;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Send each header the response does not carry yet.
+	 *
+	 * 2.11.0: header() replaces a header of the same name, so switching these
+	 * headers on used to weaken a site that already sent stricter ones (a
+	 * must-use plugin sending X-Frame-Options DENY and a two-year HSTS,
+	 * measured on a headless back end). A header already in headers_list()
+	 * is now kept. On the login page, core's own weaker values are still
+	 * replaced: the two defaults of send_frame_options_header() and any
+	 * Referrer-Policy weaker than Login Armor's. Several Content-Security-
+	 * Policy lines are all enforced, so when a third party sent one, Login
+	 * Armor's is added beside it rather than dropped. A header added by the
+	 * server configuration (nginx add_header, Apache Header) is not visible
+	 * from PHP; the setting's description says so.
+	 *
+	 * @param array<string,string> $headers    Name => value.
+	 * @param bool                 $login_page Whether this is the login page.
+	 */
+	public static function emit( array $headers, bool $login_page ): void {
+		$present = array();
+		foreach ( headers_list() as $line ) {
+			$colon = strpos( $line, ':' );
+			if ( false === $colon ) {
+				continue;
+			}
+			$present[ strtolower( trim( substr( $line, 0, $colon ) ) ) ][] = trim( substr( $line, $colon + 1 ) );
+		}
+		foreach ( $headers as $name => $value ) {
+			$key = strtolower( $name );
+			if ( ! isset( $present[ $key ] ) ) {
+				header( $name . ': ' . $value );
+				continue;
+			}
+			if ( ! $login_page ) {
+				continue;
+			}
+			if ( 'referrer-policy' === $key ) {
+				if ( ! self::has_strict_referrer_policy( $present[ $key ] ) ) {
+					header( $name . ': ' . $value );
+				}
+				continue;
+			}
+			if ( in_array( $value, $present[ $key ], true ) ) {
+				continue;
+			}
+			$core_default = self::CORE_LOGIN_DEFAULTS[ $key ] ?? null;
+			$only_core    = null !== $core_default && array( $core_default ) === array_unique( $present[ $key ] );
+			if ( $only_core ) {
+				header( $name . ': ' . $value );
+				continue;
+			}
+			if ( 'content-security-policy' === $key ) {
+				// Each policy is enforced on its own: adding one never weakens.
+				header( $name . ': ' . $value, false );
+			}
 		}
 	}
 
@@ -182,11 +275,7 @@ class LoginHeaders {
 			return;
 		}
 
-		$headers = $this->build_headers();
-
-		foreach ( $headers as $name => $value ) {
-			header( $name . ': ' . $value );
-		}
+		self::emit( $this->build_headers(), true );
 	}
 
 	/**

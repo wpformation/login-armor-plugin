@@ -252,6 +252,34 @@ class Overview {
 	public const ENFORCE_ADVICE_MAX_MATCHES = 10;
 
 	/**
+	 * The action banner of the Overview tab.
+	 *
+	 * While 2FA is off, its call to action comes first. 2.11.0: it can be
+	 * dismissed, under the advice key `2fa` that ajax_skip_advice() already
+	 * accepts; an administrator who decided against 2FA saw it on every
+	 * visit. Dismissed, the next advice takes its place.
+	 *
+	 * @param bool                     $twofa_on Whether 2FA is enabled.
+	 * @param string[]                 $skipped  Advice keys this user dismissed.
+	 * @param array<string,mixed>|null $advice   get_next_advice(), already without the dismissed keys.
+	 * @return array<string,mixed>|null
+	 */
+	public static function banner_for( bool $twofa_on, array $skipped, ?array $advice ): ?array {
+		if ( ! $twofa_on && ! in_array( '2fa', $skipped, true ) ) {
+			return array(
+				'icon'      => 'lock',
+				'title'     => __( 'One quick win: enable Two-Factor Auth.', 'login-armor' ),
+				'body'      => __( 'Biggest single lift to your security score. Takes about 2 minutes per user.', 'login-armor' ),
+				'cta_url'   => add_query_arg( array( 'page' => 'login-armor', 'tab' => 'settings' ), admin_url( 'admin.php' ) ) . '#two-factor',
+				'cta_label' => __( 'Set up 2FA →', 'login-armor' ),
+				'key'       => '2fa',
+				'skippable' => true,
+			);
+		}
+		return null === $advice ? null : array_merge( $advice, array( 'skippable' => true ) );
+	}
+
+	/**
 	 * Next proactive advice for the current user based on what's not yet set up.
 	 *
 	 * Priority: firewall / bot challenge Enforce (2.7.0, only once the site has

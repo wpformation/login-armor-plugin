@@ -188,9 +188,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<!-- Group 2: IP Safelist -->
 				<div class="la-field">
 					<h4 class="la-field__label" id="la-lbl-whitelist-ips"><?php esc_html_e( 'IP Safelist', 'login-armor' ); ?></h4>
-					<p class="la-field__desc"><?php esc_html_e( 'These client IPs will never be locked out. One per line. Localhost is automatically safe only in direct-connection mode.', 'login-armor' ); ?></p>
+					<p class="la-field__desc"><?php esc_html_e( 'These client IPs will never be locked out. One address or range per line (CIDR, for example 2001:db8:abcd::/48 for an IPv6 prefix whose addresses change every day). Ranges wider than /16 (IPv4) or /48 (IPv6) are refused. Localhost is automatically safe only in direct-connection mode.', 'login-armor' ); ?></p>
 
-					<textarea class="la-textarea" name="whitelist_ips" aria-labelledby="la-lbl-whitelist-ips" placeholder="192.168.1.100&#10;203.0.113.50"><?php echo esc_textarea( $la_whitelist_ips ); ?></textarea>
+					<textarea class="la-textarea" name="whitelist_ips" aria-labelledby="la-lbl-whitelist-ips" placeholder="192.168.1.100&#10;2001:db8:abcd::/48"><?php echo esc_textarea( $la_whitelist_ips ); ?></textarea>
 
 					<button type="button" class="la-btn--small-action" data-la-action="limit-add-ip">
 						<svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>

@@ -6326,8 +6326,20 @@ a.la-sum-box--quiet:focus-visible { outline: 2px solid var(--la-slate-500); outl
 	font-size: 12px;
 	margin-top: 8px;
 }
-#la-root .la-danger-note svg { color: #f59e0b; }
+#la-root .la-danger-note svg { color: #f59e0b; flex-shrink: 0; }
 #la-root .la-danger-note strong { color: #92400e; }
+/* 2.11.0: the nginx rule shown under a toggle that does nothing on nginx. */
+#la-root .la-inert-rule { margin-top: 6px; font-size: 12px; }
+#la-root .la-inert-rule summary { cursor: pointer; }
+#la-root .la-inert-rule pre {
+	margin: 6px 0 0;
+	padding: 8px 10px;
+	background: #f6f7f7;
+	border-radius: 4px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+#la-root .la-inert-rule pre code { background: none; padding: 0; }
 
 /* --- I2: resolved card left-border full opacity --- */
 #la-root .la-incident--resolved {

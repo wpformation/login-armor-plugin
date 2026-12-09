@@ -264,8 +264,14 @@ class LimitLogin {
 		// valid client, but an unusable forwarding header from a declared shared
 		// proxy must not group every visitor under one address. Raise a transient
 		// so an administrator can inspect the network and proxy configuration.
+		// 2.11.0: not for this server talking to itself (a test, a curl):
+		// is_whitelisted() trusts that peer anyway, and the notice claimed
+		// every lockout was paused when only this attempt had been ignored.
 		if ( ! LoginArmor::is_reliable_client_ip( $ip ) ) {
-			set_transient( 'login_armor_ip_method_misconfigured', time(), DAY_IN_SECONDS );
+			$local = LoginArmor::local_peer_reason( $ip );
+			if ( 'self' !== $local ) {
+				LoginArmor::flag_ip_identity( '' === $local ? 'declared_proxy' : $local );
+			}
 			return;
 		}
 
@@ -896,8 +902,59 @@ class LimitLogin {
 			return false;
 		}
 
-		$ips = array_map( 'trim', explode( "\n", $whitelist ) );
-		return in_array( $ip, $ips, true );
+		// 2.11.0: an entry may be a range. Each one is validated again here,
+		// so a range too wide written into the option by hand is ignored
+		// rather than obeyed.
+		foreach ( explode( "\n", $whitelist ) as $line ) {
+			$entry = Support\IpRange::parse( $line, self::SAFELIST_MIN_V4, self::SAFELIST_MIN_V6 );
+			if ( is_string( $entry ) && Support\IpRange::matches( $ip, $entry ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Shortest prefixes the safelist accepts. A wider range would turn
+	 * brute-force protection off for a whole provider's network.
+	 *
+	 * @since 2.11.0
+	 */
+	public const SAFELIST_MIN_V4 = 16;
+	public const SAFELIST_MIN_V6 = 48;
+
+	/**
+	 * Validate a safelist typed one entry per line: addresses or ranges.
+	 *
+	 * Empty lines and duplicates are dropped. The first line that is not an
+	 * address or a range, or a range wider than /16 (IPv4) or /48 (IPv6),
+	 * refuses the whole list with a message that names it.
+	 *
+	 * @since 2.11.0
+	 *
+	 * @param string $raw One entry per line.
+	 * @return string[]|\WP_Error
+	 */
+	public static function parse_safelist( string $raw ) {
+		$out = array();
+		foreach ( preg_split( '/\r\n|\r|\n/', $raw ) ?: array() as $line ) {
+			if ( '' === trim( $line ) ) {
+				continue;
+			}
+			$entry = Support\IpRange::parse( $line, self::SAFELIST_MIN_V4, self::SAFELIST_MIN_V6 );
+			if ( is_wp_error( $entry ) ) {
+				$message = 'too_wide' === $entry->get_error_code()
+					/* translators: %s: the range as typed. */
+					? __( '%s is too wide for the IP safelist: use a range of /16 or narrower for IPv4, /48 or narrower for IPv6.', 'login-armor' )
+					/* translators: %s: the line as typed. */
+					: __( '%s is not an IP address or a range.', 'login-armor' );
+				return new \WP_Error( 'login_armor_safelist_invalid', sprintf( $message, trim( $line ) ) );
+			}
+			if ( ! in_array( $entry, $out, true ) ) {
+				$out[] = $entry;
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -1008,14 +1065,53 @@ class LimitLogin {
 	 * Check whether a given IP falls inside any currently blocked subnet.
 	 */
 	public static function is_ip_in_blocked_subnet( string $ip ): bool {
+		return array() !== self::blocked_entries_containing( $ip );
+	}
+
+	/**
+	 * The blocked-network entries that contain an address.
+	 *
+	 * Audit of 2026-11-16. The check compared the stored string with the /24
+	 * or /64 that subnet_of() derives from the address, so only entries
+	 * written by the "Block subnet" button ever matched. The settings import
+	 * accepts any IP or CIDR (the trusted-proxies grammar) and announces
+	 * "these subnets will be blocked": a /23, a /16, a /24 written with host
+	 * bits, a single address or a compressed IPv6 /64 was stored and never
+	 * blocked anyone. Every entry is now read as what it says, with the same
+	 * helper as the trusted proxies and as the import preview, so the
+	 * preview and the gate can no longer disagree. Entries written by the
+	 * button are valid CIDR and still match.
+	 *
+	 * @param string $ip Address to test.
+	 * @return string[] Matching entries, as stored.
+	 */
+	public static function blocked_entries_containing( string $ip ): array {
 		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			return false;
+			return array();
 		}
-		$subnet = self::subnet_of( $ip );
-		if ( '' === $subnet ) {
-			return false;
+		$hits = array();
+		foreach ( self::get_blocked_subnets() as $entry ) {
+			if ( LoginArmor::ip_matches_proxy_entry( $ip, $entry ) ) {
+				$hits[] = $entry;
+			}
 		}
-		return in_array( $subnet, self::get_blocked_subnets(), true );
+		return $hits;
+	}
+
+	/**
+	 * Remove every blocked-network entry that contains an address, in one write.
+	 *
+	 * @param string $ip Address to release.
+	 * @return string[] Entries removed.
+	 */
+	public static function remove_blocked_entries_containing( string $ip ): array {
+		$hits = self::blocked_entries_containing( $ip );
+		if ( array() === $hits ) {
+			return array();
+		}
+		$kept = array_values( array_diff( self::get_blocked_subnets(), $hits ) );
+		update_option( 'login_armor_blocked_subnets', $kept, false );
+		return $hits;
 	}
 
 	/**
@@ -1028,11 +1124,19 @@ class LimitLogin {
 	 * checked before any block and is therefore never at risk, and an address
 	 * this site cannot trust tells nothing about who is asking.
 	 *
-	 * @param string $ip Any address of the network about to be blocked.
+	 * Audit of 2026-11-16: the entry about to be blocked is matched as CIDR,
+	 * like every stored entry now is. For the button, which only ever adds
+	 * subnet_of( $ip ), the answer is the same as before; a caller that
+	 * blocks another entry passes it as $entry.
+	 *
+	 * @param string $ip    Any address of the network about to be blocked.
+	 * @param string $entry The entry about to be stored; subnet_of( $ip ) when empty.
 	 */
-	public static function would_lock_out_current_user( string $ip ): bool {
-		$subnet = self::subnet_of( $ip );
-		if ( '' === $subnet ) {
+	public static function would_lock_out_current_user( string $ip, string $entry = '' ): bool {
+		if ( '' === $entry ) {
+			$entry = self::subnet_of( $ip );
+		}
+		if ( '' === $entry ) {
 			return false;
 		}
 
@@ -1041,7 +1145,7 @@ class LimitLogin {
 			return false;
 		}
 
-		return self::subnet_of( $own ) === $subnet;
+		return LoginArmor::ip_matches_proxy_entry( $own, $entry );
 	}
 
 	/**
@@ -1054,20 +1158,20 @@ class LimitLogin {
 	 * left the block in place. The Incidents screen's "Unblock IP" already
 	 * removed both; every door now does the same thing.
 	 *
+	 * Audit of 2026-11-16: every entry that contains the address is removed,
+	 * whatever its prefix, so an administrator shut out by an imported /16
+	 * stays releasable by the same doors.
+	 *
 	 * @param string $ip Address to release.
-	 * @return array{rows:int,subnet:string} Rows deleted, and the network removed ('' when none was blocked).
+	 * @return array{rows:int,subnet:string} Rows deleted, and the networks removed, comma-separated ('' when none was blocked).
 	 */
 	public static function release_ip( string $ip ): array {
-		$rows   = self::unblock_ip( $ip );
-		$subnet = '';
-		if ( self::is_ip_in_blocked_subnet( $ip ) ) {
-			$subnet = self::subnet_of( $ip );
-			self::remove_blocked_subnet( $subnet );
-		}
+		$rows    = self::unblock_ip( $ip );
+		$removed = self::remove_blocked_entries_containing( $ip );
 
 		return array(
 			'rows'   => $rows,
-			'subnet' => $subnet,
+			'subnet' => implode( ', ', $removed ),
 		);
 	}
 
@@ -1082,22 +1186,19 @@ class LimitLogin {
 	 * @return array{locked:bool, lockout_expires_sec:int, blocked_subnet:?string}
 	 *         - locked: true if a lockout row is active right now.
 	 *         - lockout_expires_sec: seconds until the lockout ends (0 if not locked).
-	 *         - blocked_subnet: the /24 CIDR string (e.g. "205.147.17.0/24") if
-	 *           the IP falls inside a manually-blocked subnet, else null.
+	 *         - blocked_subnet: the blocked entry that holds the IP, as stored
+	 *           (e.g. "205.147.17.0/24", or an imported "205.147.0.0/16"), else null.
 	 */
 	public static function get_block_status( string $ip ): array {
 		$locked         = self::is_ip_locked( $ip );
 		$expires_sec    = $locked ? self::get_remaining_lockout_seconds( $ip ) : 0;
 		$blocked_subnet = null;
 
-		if ( self::is_ip_in_blocked_subnet( $ip ) ) {
-			// is_ip_in_blocked_subnet matches via subnet_of(); derive the
-			// canonical /24 CIDR string here so the UI can display it.
-			// subnet_of() is O(1) and free of DB calls.
-			$candidate = self::subnet_of( $ip );
-			if ( '' !== $candidate ) {
-				$blocked_subnet = $candidate;
-			}
+		// Audit of 2026-11-16: the entry that really holds the address, not
+		// the /24 derived from it, which an imported network never equals.
+		$entries = self::blocked_entries_containing( $ip );
+		if ( array() !== $entries ) {
+			$blocked_subnet = implode( ', ', $entries );
 		}
 
 		return array(

@@ -30,7 +30,7 @@
     }
 
     var dlg = null;
-    var lastTrigger = null;
+    var cancelPending = null;
 
     function ensureDialog() {
         if (dlg) { return dlg; }
@@ -69,6 +69,11 @@
         opts = opts || {};
         var t           = getStrings();
         var d           = ensureDialog();
+        if (cancelPending) {
+            if (d.open) { return Promise.resolve(false); }
+            // A native close event can arrive after the next call to open().
+            cancelPending();
+        }
         var titleEl     = d.querySelector('#la-confirm-title');
         var bodyEl      = d.querySelector('#la-confirm-body');
         var checkLabel  = d.querySelector('.la-confirm__checkbox');
@@ -108,28 +113,38 @@
         setText(passLabel, opts.passwordLabel || t.password);
         if (askPassword) { okBtn.disabled = true; }
 
-        lastTrigger = document.activeElement;
+        var lastTrigger = document.activeElement;
 
         return new Promise(function (resolve) {
             var settled = false;
+            cancelPending = onCancel;
             function done(val) {
                 if (settled) { return; }
                 settled = true;
+                cancelPending = null;
                 cleanup();
-                try { d.close(); } catch (e) { /* already closed */ }
-                if (lastTrigger && typeof lastTrigger.focus === 'function') { lastTrigger.focus(); }
+                // A native close can already have restored focus or moved it elsewhere.
+                if (d.open) {
+                    d.close();
+                    if (lastTrigger && typeof lastTrigger.focus === 'function') { lastTrigger.focus(); }
+                }
                 resolve(val);
             }
 
             function onOk()     { done(askPassword ? passInput.value : true); }
             function onCancel() { done(false); }
             function onEsc(ev) {
-                if (ev.key === 'Escape' && !requireCheckbox) {
+                if (ev.key === 'Escape') {
                     ev.preventDefault();
-                    done(false);
-                } else if (ev.key === 'Escape' && requireCheckbox) {
-                    ev.preventDefault();
+                    if (!requireCheckbox) { onCancel(); }
                 }
+            }
+            function onNativeCancel(ev) {
+                ev.preventDefault();
+                if (!requireCheckbox) { onCancel(); }
+            }
+            function onNativeClose() {
+                if (!d.open) { onCancel(); }
             }
             function onCheck() { okBtn.disabled = !checkInput.checked; }
             function onPassInput() { okBtn.disabled = '' === passInput.value; }
@@ -151,6 +166,8 @@
                 passInput.removeEventListener('keydown', onPassKey);
                 passInput.value = '';
                 d.removeEventListener('keydown', onEsc);
+                d.removeEventListener('cancel', onNativeCancel);
+                d.removeEventListener('close', onNativeClose);
                 d.removeEventListener('click', onBackdrop);
             }
 
@@ -160,18 +177,20 @@
             passInput.addEventListener('input', onPassInput);
             passInput.addEventListener('keydown', onPassKey);
             d.addEventListener('keydown', onEsc);
+            d.addEventListener('cancel', onNativeCancel);
+            d.addEventListener('close', onNativeClose);
             d.addEventListener('click', onBackdrop);
 
             if (typeof d.showModal === 'function') {
+                passInput.autofocus = askPassword;
+                cancelBtn.autofocus = !askPassword && requireCheckbox;
+                okBtn.autofocus = !askPassword && !requireCheckbox;
                 d.showModal();
             } else if (askPassword) {
                 done(window.prompt(opts.title + '\n\n' + opts.body) || false);
             } else {
                 done(window.confirm(opts.title + '\n\n' + opts.body));
             }
-            setTimeout(function () {
-                if (askPassword) { passInput.focus(); } else if (requireCheckbox) { cancelBtn.focus(); } else { okBtn.focus(); }
-            }, 0);
         });
     }
 

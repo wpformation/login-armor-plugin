@@ -92,6 +92,11 @@ foreach ( \LoginArmor\Hardening::DEFAULT_REST_NAMESPACES as $la_ns ) {
 $la_rest_ns_default = implode( ', ', $la_rest_ns_default );
 
 ?>
+<?php
+// 2.11.0: toggles that only write .htaccess do nothing on nginx or IIS.
+$la_hard_inert  = class_exists( '\LoginArmor\Support\ServerSoftware' ) ? \LoginArmor\Support\ServerSoftware::inert_toggles() : array();
+$la_hard_server = class_exists( '\LoginArmor\Support\ServerSoftware' ) ? \LoginArmor\Support\ServerSoftware::family() : 'unknown';
+?>
 <section class="la-card la-card--section" id="la-section-hardening" data-la-section="hardening">
 	<div class="la-card-body la-harden-body">
 
@@ -103,6 +108,11 @@ $la_rest_ns_default = implode( ', ', $la_rest_ns_default );
 				foreach ( $la_group['keys'] as $la_k ) {
 					// 2.9.0: a toggle headless mode keeps off is not a choice, so it leaves the count.
 					if ( class_exists( '\LoginArmor\Headless' ) && \LoginArmor\Headless::is_enabled() && in_array( $la_k, \LoginArmor\Headless::GUARDED_TOGGLES, true ) ) {
+						--$la_g_total;
+						continue;
+					}
+					// 2.11.0: and a toggle that does nothing on this server.
+					if ( in_array( $la_k, $la_hard_inert, true ) ) {
 						--$la_g_total;
 						continue;
 					}
@@ -131,8 +141,9 @@ $la_rest_ns_default = implode( ', ', $la_rest_ns_default );
 							$la_is_headless_locked = class_exists( '\LoginArmor\Headless' )
 								&& \LoginArmor\Headless::is_enabled()
 								&& in_array( $la_key, \LoginArmor\Headless::GUARDED_TOGGLES, true );
+							$la_is_inert = in_array( $la_key, $la_hard_inert, true );
 						?>
-							<div class="la-harden-row <?php echo esc_attr( $la_row_state ); ?>" data-la-toggle data-la-harden-key="<?php echo esc_attr( $la_key ); ?>"<?php echo $la_is_headless_locked ? ' data-la-headless-locked' : ''; ?>>
+							<div class="la-harden-row <?php echo esc_attr( $la_row_state ); ?>" data-la-toggle data-la-harden-key="<?php echo esc_attr( $la_key ); ?>"<?php echo $la_is_headless_locked ? ' data-la-headless-locked' : ''; ?><?php echo $la_is_inert ? ' data-la-inert' : ''; ?>>
 								<div class="la-harden-row__text">
 									<?php // 2.8.0: the switch of the row is named by this title and described by the line under it: its <label> holds no text. ?>
 									<b id="la-lbl-harden-<?php echo esc_attr( $la_key ); ?>">
@@ -163,6 +174,33 @@ $la_rest_ns_default = implode( ', ', $la_rest_ns_default );
 												<?php esc_html_e( 'Force HTTPS enforces nothing right now, whatever the switch beside it shows. Your setting is untouched and comes back the moment you remove LOGIN_ARMOR_SAFE_MODE from wp-config.php.', 'login-armor' ); ?>
 											</span>
 										</div>
+									<?php endif; ?>
+									<?php if ( $la_is_inert ) : ?>
+										<div class="la-danger-note" data-la-inert-note>
+											<?php \LoginArmor\Icons::render( 'alert-triangle', '', 14 ); ?>
+											<span>
+												<strong><?php esc_html_e( 'No effect on this server.', 'login-armor' ); ?></strong>
+												<?php
+												printf(
+													/* translators: %s: web server name, for example nginx. */
+													esc_html__( 'This protection is written to .htaccess, which %s does not read, so it is left out of the score. Add the rule below to your server configuration instead.', 'login-armor' ),
+													esc_html( $la_hard_server )
+												);
+												?>
+												<?php if ( 'disable_directory_listing' === $la_key ) : ?>
+													<?php esc_html_e( 'nginx lists no directory unless autoindex is on: there is usually nothing to add.', 'login-armor' ); ?>
+												<?php endif; ?>
+											</span>
+										</div>
+										<?php if ( 'nginx' === $la_hard_server ) : ?>
+											<details class="la-inert-rule">
+												<summary><?php esc_html_e( 'Equivalent nginx rule', 'login-armor' ); ?></summary>
+												<?php if ( 'block_php_uploads' === $la_key ) : ?>
+													<p><?php echo esc_html__( 'Place this rule in the server block before the location that forwards PHP requests to PHP-FPM. After reloading nginx, request an empty .php file you placed in the uploads directory. It should return HTTP 403. Then remove the test file.', 'login-armor' ); ?></p>
+												<?php endif; ?>
+												<pre><code><?php echo esc_html( \LoginArmor\Support\ServerSoftware::nginx_rule( $la_key ) ); ?></code></pre>
+											</details>
+										<?php endif; ?>
 									<?php endif; ?>
 									<?php if ( $la_is_headless_locked ) : ?>
 										<div class="la-danger-note" id="la-lock-harden-<?php echo esc_attr( $la_key ); ?>">

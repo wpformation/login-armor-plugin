@@ -5,8 +5,10 @@
  * Opt-in control over authenticated sessions:
  *
  * - **Idle timeout**: log an account out after a configurable period of
- *   inactivity, measured on real page loads (heartbeat/AJAX traffic does
- *   not keep a session alive, otherwise an idle tab would never expire).
+ *   inactivity, measured on page loads and on AJAX actions a person asks
+ *   for. Background traffic (heartbeat, live polling) never keeps a session
+ *   alive, otherwise an idle tab would never expire, and an expired session
+ *   is refused on admin-ajax.php too (audit of 2026-11-16).
  *
  * - **Maximum session lifetime**: cap how long a login cookie stays valid
  *   via the core `auth_cookie_expiration` filter, independent of "remember
@@ -139,17 +141,31 @@ class SessionManager {
 
 	/**
 	 * Log out an account that has been idle longer than the configured
-	 * window. Runs on `init` for real page loads only: background traffic
-	 * (AJAX heartbeat, cron, REST, CLI, XML-RPC) neither refreshes the
-	 * activity stamp nor triggers a logout, so an unattended tab still
-	 * expires on schedule.
+	 * window. Runs on `init`, for page loads and for admin-ajax.php alike;
+	 * cron, WP-CLI, REST and XML-RPC are left alone.
+	 *
+	 * Audit of 2026-11-16. Until then every AJAX request returned before the
+	 * check, so a session past its window stayed usable through
+	 * admin-ajax.php until the next page load: from a tab left open, with the
+	 * nonces of the page, it could even switch the idle timeout off
+	 * (login_armor_disable_session, login_armor_save_session). An expired
+	 * session is now logged out on AJAX too, and refused without a redirect
+	 * (see refuse_idle_ajax()).
+	 *
+	 * What counts as activity: a page load, and an AJAX action someone asked
+	 * for, since several screens save without reloading (the Login Armor
+	 * settings among them) and an administrator working there must not be
+	 * logged out mid-task. Background traffic never does, or an unattended
+	 * tab would never expire: see PASSIVE_AJAX_ACTIONS. It only starts the
+	 * clock when the account has no stamp yet, which is not prolonging it.
+	 * This does not weaken the timeout against someone holding the cookie:
+	 * a page load has always been enough to refresh the stamp.
 	 */
 	public function enforce_idle_timeout(): void {
 		if ( ! is_user_logged_in() ) {
 			return;
 		}
-		if ( ( defined( 'DOING_AJAX' ) && DOING_AJAX )
-			|| ( defined( 'DOING_CRON' ) && DOING_CRON )
+		if ( ( defined( 'DOING_CRON' ) && DOING_CRON )
 			|| ( defined( 'WP_CLI' ) && \WP_CLI )
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) ) {
@@ -161,21 +177,106 @@ class SessionManager {
 			return;
 		}
 
+		$ajax    = wp_doing_ajax();
+		$action  = $ajax ? self::ajax_action() : '';
 		$user_id = get_current_user_id();
 		$now     = time();
 		$last    = (int) get_user_meta( $user_id, self::META_LAST_ACTIVE, true );
 
 		if ( $last > 0 && ( $now - $last ) > $idle ) {
+			// Idle activity is shared by the account, not a browser token. Revoking
+			// only this request would let another stale session recreate the stamp.
+			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
 			delete_user_meta( $user_id, self::META_LAST_ACTIVE );
 			wp_logout();
+			if ( $ajax ) {
+				self::refuse_idle_ajax( $action );
+				return;
+			}
 			wp_safe_redirect( add_query_arg( 'login_armor_idle', '1', wp_login_url() ) );
 			exit;
 		}
 
+		// Background traffic never moves a running clock.
+		if ( $ajax && $last > 0 && self::is_passive_ajax_action( $action ) ) {
+			return;
+		}
+
 		// Throttled activity refresh.
-		if ( 0 === $last || ( $now - $last ) >= self::ACTIVITY_THROTTLE ) {
+		if ( $last <= 0 || ( $now - $last ) >= self::ACTIVITY_THROTTLE ) {
 			update_user_meta( $user_id, self::META_LAST_ACTIVE, $now );
 		}
+	}
+
+	/**
+	 * AJAX actions sent without anyone asking. They never count as activity.
+	 *
+	 * Filterable through `login_armor_idle_passive_ajax_actions`, for a
+	 * plugin whose screen polls admin-ajax.php on a timer.
+	 */
+	private const PASSIVE_AJAX_ACTIONS = [
+		'heartbeat',                 // Core, on every admin screen, every 15 to 120 seconds.
+		'login_armor_overview_data', // Live feed of the Overview tab, every 10 seconds.
+		'login_armor_pow_challenge', // Bot-challenge refresh of a form left open.
+	];
+
+	/**
+	 * The admin-ajax.php action of this request, normalised.
+	 *
+	 * Read to classify the request, never to act on it. sanitize_key() folds
+	 * case, so a variant can only be classed as passive more often, which
+	 * never extends a session.
+	 */
+	private static function ajax_action(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Classification only, nothing is changed from it; unslashed and sanitized on the next line, once is_string() holds.
+		$raw = $_REQUEST['action'] ?? '';
+		return is_string( $raw ) ? sanitize_key( wp_unslash( $raw ) ) : '';
+	}
+
+	/**
+	 * Whether an AJAX action is background traffic.
+	 *
+	 * @param string $action Normalised action name.
+	 */
+	private static function is_passive_ajax_action( string $action ): bool {
+		/**
+		 * Filters the AJAX actions that never count as activity for the idle timeout.
+		 *
+		 * @param string[] $actions Action names, as sent to admin-ajax.php.
+		 */
+		$passive = (array) apply_filters( 'login_armor_idle_passive_ajax_actions', self::PASSIVE_AJAX_ACTIONS );
+		return in_array( $action, array_map( 'strval', array_filter( $passive, 'is_scalar' ) ), true );
+	}
+
+	/**
+	 * Refuse an AJAX request whose session has just been logged out for inactivity.
+	 *
+	 * The heartbeat is handed back to core as a visitor's: with the current
+	 * user reset, admin-ajax.php runs wp_ajax_nopriv_heartbeat, whose
+	 * `heartbeat_nopriv_send` filter wp_auth_check() reports the session as
+	 * gone, and the admin screen opens its login dialog (WordPress 7.1.3,
+	 * wp-includes/default-filters.php and wp-admin/admin-ajax.php). Any other
+	 * action gets a JSON error with status 401, never a login page in place
+	 * of the JSON its script expects. No privileged callback runs either way.
+	 *
+	 * @param string $action Normalised action name.
+	 */
+	private static function refuse_idle_ajax( string $action ): void {
+		// wp_logout() already does this (WordPress 7.1.3); repeated so that
+		// admin-ajax.php can never route this request as the logged-out user.
+		wp_set_current_user( 0 );
+		if ( 'heartbeat' === $action ) {
+			return;
+		}
+		$notice = __( 'Your session has expired after a period of inactivity. Reload the page and log in again.', 'login-armor' );
+		wp_send_json_error(
+			array(
+				'code'    => 'login_armor_idle',
+				'message' => $notice,
+				'notice'  => $notice,
+			),
+			401
+		);
 	}
 
 	/**

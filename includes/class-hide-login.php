@@ -1803,6 +1803,35 @@ class HideLogin {
 	}
 
 	/**
+	 * A minimal 404 page: no theme, no asset, no site name, not indexed.
+	 * Served only when login_armor_headless_neutral_404 asks for it (2.11.0).
+	 */
+	public static function neutral_404_body(): string {
+		$lang = function_exists( 'get_locale' ) ? str_replace( '_', '-', (string) get_locale() ) : 'en';
+		return '<!DOCTYPE html><html lang="' . esc_attr( $lang ) . '"><head><meta charset="utf-8">'
+			. '<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">'
+			. '<title>404</title></head><body><h1>404</h1><p>' . esc_html__( 'Page not found.', 'login-armor' ) . '</p></body></html>';
+	}
+
+	/**
+	 * The template a missing page renders, chosen the way core's
+	 * template-loader.php chooses it: the 404 template, else the index
+	 * template, then the template_include filter (2.11.0).
+	 *
+	 * Until 2.10.0 a theme without 404.php made the hidden addresses answer
+	 * an empty body where a missing page renders index.php, and the filter
+	 * was skipped with it: the protected addresses told themselves apart.
+	 */
+	public static function not_found_template(): string {
+		$template = get_404_template();
+		if ( ! $template ) {
+			$template = get_index_template();
+		}
+		$template = apply_filters( 'template_include', $template ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- This invokes the WordPress core template-selection filter.
+		return is_string( $template ) ? $template : '';
+	}
+
+	/**
 	 * Render a WordPress 404 page and terminate the request.
 	 *
 	 * wp-login.php bootstraps itself via wp-load.php, while wp-admin enters
@@ -1815,6 +1844,28 @@ class HideLogin {
 	 */
 	private function serve_404_template(): void {
 		global $pagenow, $wp_query;
+
+		/**
+		 * Filters whether a headless back end answers a minimal 404 page on
+		 * its hidden addresses (wp-login.php, the dashboard), instead of the
+		 * 404 a missing page gets.
+		 *
+		 * Off by default, on purpose: a hidden address must answer exactly
+		 * what a missing page answers, or it can be told apart. The minimal
+		 * page differs from the site's other 404s, and is the same on every
+		 * site that turns it on. To change the theme's 404 (a "Powered by"
+		 * footer), use template_include for every 404 instead.
+		 *
+		 * @since 2.11.0
+		 *
+		 * @param bool $neutral Whether to serve the minimal page. Default false.
+		 */
+		if ( class_exists( Headless::class ) && Headless::is_enabled() && (bool) apply_filters( 'login_armor_headless_neutral_404', false ) ) {
+			status_header( 404 );
+			$this->refuse_page_cache();
+			header( 'Content-Type: text/html; charset=utf-8' );
+			\LoginArmor\LoginArmor::flush_response_and_exit( self::neutral_404_body() );
+		}
 
 		$_SERVER['REQUEST_URI'] = $this->user_trailingslashit( '/' . str_repeat( '-/', 10 ) );
 		$pagenow               = 'index.php'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
@@ -1843,8 +1894,19 @@ class HideLogin {
 			 * Core registered the combined asset set while this was still an admin
 			 * request during init. Enqueue that public fallback explicitly so all
 			 * block styles used by the FSE 404 template are available.
+			 *
+			 * 2.11.0: on wp_enqueue_scripts, where core's own
+			 * wp_common_block_scripts_and_styles() enqueues it for a missing page
+			 * (a no-op when it already has). Enqueued here, before the template
+			 * rendered, its styles printed at the top of <head> and /wp-admin/
+			 * answered a body unlike a missing page's (measured, block theme).
 			 */
-			wp_enqueue_style( 'wp-block-library' );
+			add_action(
+				'wp_enqueue_scripts',
+				static function () {
+					wp_enqueue_style( 'wp-block-library' );
+				}
+			);
 		}
 		show_admin_bar( false );
 
@@ -1857,12 +1919,10 @@ class HideLogin {
 			do_action( 'template_redirect' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- This invokes the WordPress core front-end lifecycle hook.
 		}
 
-		$template = get_404_template();
+		// 2.11.0: the very template a missing page renders, so both bodies match.
+		$template = self::not_found_template();
 		$body     = '';
-		if ( $template ) {
-			$template = apply_filters( 'template_include', $template ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- This invokes the WordPress core template-selection filter.
-		}
-		if ( is_string( $template ) && is_file( $template ) && is_readable( $template ) ) {
+		if ( '' !== $template && is_file( $template ) && is_readable( $template ) ) {
 			ob_start();
 			include $template;
 			$body = (string) ob_get_clean();

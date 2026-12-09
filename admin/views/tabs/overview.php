@@ -686,22 +686,13 @@ if ( ! function_exists( 'login_armor_short_ua' ) ) {
 	</div>
 
 	<?php
-	// Always surface the 2FA CTA when 2FA is off, overriding get_next_advice() skip state.
-	$la_2fa_on_ob = (bool) get_option( 'login_armor_2fa_enabled', false );
-	$la_banner    = null;
-	if ( ! $la_2fa_on_ob ) {
-		$la_banner = array(
-			'icon'      => 'lock',
-			'title'     => __( 'One quick win: enable Two-Factor Auth.', 'login-armor' ),
-			'body'      => __( 'Biggest single lift to your security score. Takes about 2 minutes per user.', 'login-armor' ),
-			'cta_url'   => add_query_arg( array( 'page' => 'login-armor', 'tab' => 'settings' ), admin_url( 'admin.php' ) ) . '#two-factor',
-			'cta_label' => __( 'Set up 2FA →', 'login-armor' ),
-			'key'       => '2fa_cta',
-			'skippable' => false,
-		);
-	} elseif ( $la_advice ) {
-		$la_banner = array_merge( (array) $la_advice, array( 'skippable' => true ) );
-	}
+	// 2.11.0: the 2FA call to action comes first while 2FA is off, and can be
+	// dismissed like any advice; dismissed, the next advice takes its place.
+	$la_banner = \LoginArmor\Overview::banner_for(
+		(bool) get_option( 'login_armor_2fa_enabled', false ),
+		(array) get_user_meta( get_current_user_id(), 'login_armor_skipped_advice', true ),
+		$la_advice ? (array) $la_advice : null
+	);
 	if ( $la_banner ) :
 	?>
 		<div class="la-action-banner"<?php echo ! empty( $la_banner['skippable'] ) ? ' data-la-advice data-la-advice-key="' . esc_attr( (string) $la_banner['key'] ) . '"' : ''; ?>>

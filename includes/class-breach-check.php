@@ -176,6 +176,12 @@ class BreachCheck {
 		if ( ! self::is_password_check_enabled() ) {
 			return $user;
 		}
+		// An authenticated application password also produces a WP_User on this
+		// filter. Only the primary password can prove that a breach flag was
+		// remediated, so leave the account state untouched for every other flow.
+		if ( ! wp_check_password( $password, (string) $user->user_pass, (int) $user->ID ) ) {
+			return $user;
+		}
 
 		// Fire the check but don't await: if the HTTP call takes 3 s we
 		// don't want it to delay the login. In practice WP is synchronous
@@ -216,10 +222,16 @@ class BreachCheck {
 		if ( ! self::is_password_check_enabled() ) {
 			return;
 		}
+		// A replayed profile_update action must not clear a real breach flag.
+		// The old and current hashes are the only reliable proof of a change.
+		$user = get_userdata( $user_id );
+		if ( ! $old_user_data instanceof \WP_User || ! $user instanceof \WP_User || (string) $old_user_data->user_pass === (string) $user->user_pass ) {
+			return;
+		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- WP core verifies the profile-update nonce before this action fires; passwords are opaque bytes so sanitisation would mutate them, and wp_unslash() runs on the next line before any consumption.
-		$raw_password = isset( $_POST['pass1'] ) ? (string) $_POST['pass1'] : '';
+		$raw_password = isset( $_POST['pass1'] ) && is_string( $_POST['pass1'] ) ? $_POST['pass1'] : '';
 		$new_password = (string) wp_unslash( $raw_password );
-		if ( '' === $new_password ) {
+		if ( '' === $new_password || ! wp_check_password( $new_password, (string) $user->user_pass, $user_id ) ) {
 			return;
 		}
 		$result = self::check_password( $new_password );

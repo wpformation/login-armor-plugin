@@ -115,7 +115,7 @@ final class Registry {
 	 *  - group       JSON section.
 	 *  - key         JSON key inside the section; null = the entry's fields ARE the section.
 	 *  - type        Sanitizer: bool|int|enum|enum_int|email|https_url|webhook|text|slug|redirect_type|
-	 *                ip_list|cidr_list|string_list|subset|roles|object.
+	 *                ip_list|safelist|cidr_list|string_list|subset|roles|object.
 	 *  - args        Sanitizer arguments (bounds or allowlist).
 	 *  - store       How the value sits in wp_options: scalar|lines|list|object. `lines` is a
 	 *                newline-joined string exported as a JSON list.
@@ -148,7 +148,8 @@ final class Registry {
 		$e['login_armor_long_duration']    = self::def( 'brute_force', 'long_duration', 'int', array( 1, 168 ), 24 );
 		$e['login_armor_valid_duration']   = self::def( 'brute_force', 'valid_duration', 'int', array( 1, 168 ), 24 );
 		$e['login_armor_lockout_window']   = self::def( 'brute_force', 'lockout_window', 'int', array( 1, 168 ), 24 );
-		$e['login_armor_whitelist_ips']    = self::def( 'brute_force', 'whitelist_ips', 'ip_list', array(), '', 'option', true, 'sensitive', 'lines' );
+		// 2.11.0: addresses or ranges (safelist), no longer single addresses only.
+		$e['login_armor_whitelist_ips']    = self::def( 'brute_force', 'whitelist_ips', 'safelist', array(), '', 'option', true, 'sensitive', 'lines' );
 		$e['login_armor_blocked_subnets']  = self::def( 'brute_force', 'blocked_subnets', 'cidr_list', array(), array(), 'option', false, 'normal', 'list' );
 		$e['login_armor_notify_email']     = self::def( 'brute_force', 'notify_email', 'email', array(), '' );
 		// 2.10.0: opt-in syslog lines for fail2ban.
@@ -429,9 +430,20 @@ final class Registry {
 			$out   = array();
 			foreach ( is_array( $lines ) ? $lines : array() as $line ) {
 				$line = trim( $line );
-				if ( '' !== $line ) {
-					$out[] = $line;
+				if ( '' === $line ) {
+					continue;
 				}
+				// 2.11.0: an export says what the site obeys. The safelist
+				// ignores a line it cannot use (stored as typed before 2.11.0,
+				// or a range too wide), so the file leaves it out too, and it
+				// cannot make the import of a sound file fail.
+				if ( 'safelist' === $type ) {
+					$line = \LoginArmor\Support\IpRange::parse( $line, \LoginArmor\LimitLogin::SAFELIST_MIN_V4, \LoginArmor\LimitLogin::SAFELIST_MIN_V6 );
+					if ( ! is_string( $line ) ) {
+						continue;
+					}
+				}
+				$out[] = $line;
 			}
 			return $out;
 		}
@@ -521,6 +533,8 @@ final class Registry {
 				return Sanitizers::text( $value, isset( $args[0] ) ? (int) $args[0] : 255 );
 			case 'ip_list':
 				return Sanitizers::ip_list( $value );
+			case 'safelist':
+				return Sanitizers::safelist( $value );
 			case 'cidr_list':
 				return Sanitizers::cidr_list( $value );
 			case 'string_list':

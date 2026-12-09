@@ -38,6 +38,7 @@ function login_armor_uninstall_cron_hooks(): array {
 		'login_armor_cleanup_rate_key',
 		'login_armor_geoip_prefetch',
 		'login_armor_notif_digest',
+		'login_armor_2fa_blocked_mail',
 		'login_armor_app_password_review',
 	);
 }
@@ -163,6 +164,7 @@ function login_armor_uninstall_site(): void {
 		// 2.10.0: digest recipient, syslog lines for fail2ban.
 		'login_armor_notif_digest_to',
 		'login_armor_syslog',
+		'login_armor_server_family',
 		// 2.7.0 : the last .htaccess file this site could not write, or whose
 		// markers it refused to touch. Read by the Site Health test, which
 		// runs long after the five-minute transients have gone.
@@ -330,6 +332,8 @@ function login_armor_uninstall_site(): void {
 		'login_armor_2fa_confirmed',
 		'login_armor_2fa_backup_codes',
 		'login_armor_2fa_grace_until',
+		'login_armor_2fa_block_mail_at',
+		'login_armor_2fa_reminder_for',
 		'login_armor_2fa_last_totp_step',
 	];
 	foreach ( $la_2fa_meta_keys as $la_2fa_key ) {
@@ -391,6 +395,15 @@ function login_armor_uninstall_site(): void {
 // are walked: a failure record it leaves is then deleted with the options.
 login_armor_uninstall_load_hardening();
 \LoginArmor\Hardening::remove_htaccess_blocks( true );
+
+// TOTP alert reservations are shared by all sites that share the user accounts.
+global $wpdb;
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall cleanup.
+$wpdb->query( $wpdb->prepare(
+	'DELETE FROM %i WHERE option_name LIKE %s',
+	$wpdb->base_prefix . 'options',
+	$wpdb->esc_like( 'login_armor_totp_alert_' ) . '%'
+) );
 
 // Handle multisite uninstall, one page of sites at a time.
 if ( is_multisite() ) {

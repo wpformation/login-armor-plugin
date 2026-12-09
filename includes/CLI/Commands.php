@@ -42,6 +42,90 @@ class Commands extends \WP_CLI_Command {
 	}
 
 	/**
+	 * --format=count on an empty list: print 0, as WP_CLI\Formatter does for
+	 * an empty set, rather than a sentence a script cannot read (2.11.0).
+	 *
+	 * @param array<string,mixed> $assoc_args Named arguments.
+	 * @return bool Whether the count was printed.
+	 */
+	private static function count_of_nothing( array $assoc_args ): bool {
+		if ( 'count' !== ( $assoc_args['format'] ?? '' ) ) {
+			return false;
+		}
+		\WP_CLI::line( '0' );
+		return true;
+	}
+
+	/**
+	 * The Hardening lines of `status`, counted like the screen and the score.
+	 *
+	 * 2.11.0: the command counted all sixteen toggles while the screen left
+	 * out the two headless mode keeps off ("12/16" against "of 14"). Toggles
+	 * that do nothing on this server (.htaccess on nginx or IIS) leave the
+	 * count too, and a second line says why.
+	 *
+	 * @return string[]
+	 */
+	public static function hardening_status_lines(): array {
+		$settings = Hardening::scored_settings();
+		$keys     = array_column( Hardening::get_toggles(), 'key' );
+		$excluded = \LoginArmor\SecurityScore::hardening_excluded_keys();
+		$on       = 0;
+		$total    = 0;
+		foreach ( $keys as $key ) {
+			if ( in_array( $key, $excluded, true ) ) {
+				continue;
+			}
+			++$total;
+			if ( ! empty( $settings[ $key ] ) ) {
+				++$on;
+			}
+		}
+		$pct   = $total > 0 ? (int) round( $on / $total * 100 ) : 0;
+		$lines = array( sprintf( 'Hardening:      %d/%d (score: %d%%)', $on, $total, $pct ) );
+
+		$headless = Headless::is_enabled() ? count( array_intersect( $keys, Headless::GUARDED_TOGGLES ) ) : 0;
+		$inert    = count( array_intersect( $keys, \LoginArmor\Support\ServerSoftware::inert_toggles() ) );
+		$reasons  = array();
+		if ( $headless > 0 ) {
+			$reasons[] = sprintf( '%d kept off by headless mode', $headless );
+		}
+		if ( $inert > 0 ) {
+			$reasons[] = sprintf( '%d with no effect on %s', $inert, \LoginArmor\Support\ServerSoftware::family() );
+		}
+		if ( array() !== $reasons ) {
+			$lines[] = sprintf( '                %d not counted: %s', $headless + $inert, implode( ', ', $reasons ) );
+		}
+		return $lines;
+	}
+
+	/**
+	 * The Digest line of `status`, with WP-CLI colour tokens.
+	 *
+	 * 2.11.0: "Notifications: OFF" read as "nothing is sent" on a site whose
+	 * monthly digest left for its own recipient. The address itself is never
+	 * printed: this output is kept by scripts and agents.
+	 */
+	public static function digest_status_line(): string {
+		require_once LOGIN_ARMOR_DIR . 'includes/Notifications/ChannelInterface.php';
+		require_once LOGIN_ARMOR_DIR . 'includes/Notifications/Dispatcher.php';
+		require_once LOGIN_ARMOR_DIR . 'includes/Notifications/Digest.php';
+		$digest = '\LoginArmor\Notifications\Digest';
+		$mode   = $digest::get_mode();
+		if ( 'off' === $mode ) {
+			return 'Digest:         %ROFF%n';
+		}
+		if ( '' !== $digest::own_recipient() ) {
+			return sprintf( 'Digest:         %%GON%%n (%s, e-mail to its own recipient)', $mode );
+		}
+		$channel = $digest::channel();
+		if ( 'disabled' === $channel ) {
+			return sprintf( 'Digest:         %%YON%%n (%s, no channel: nothing is sent)', $mode );
+		}
+		return sprintf( 'Digest:         %%GON%%n (%s, %s, with the incidents)', $mode, $channel );
+	}
+
+	/**
 	 * Display overall plugin status.
 	 *
 	 * Prints the hidden login address, the recovery method for a lost one,
@@ -125,12 +209,10 @@ class Commands extends \WP_CLI_Command {
 			\WP_CLI::line( \WP_CLI::colorize( 'Detection:      %ROFF%n' ) );
 		}
 
-		// Hardening.
-		$settings = Hardening::get_settings();
-		$total    = count( $settings );
-		$on       = count( array_filter( $settings ) );
-		$pct      = $total > 0 ? (int) round( $on / $total * 100 ) : 0;
-		\WP_CLI::line( sprintf( 'Hardening:      %d/%d (score: %d%%)', $on, $total, $pct ) );
+		// Hardening. 2.11.0: counted the way the screen counts.
+		foreach ( self::hardening_status_lines() as $line ) {
+			\WP_CLI::line( $line );
+		}
 
 		// Notifications.
 		$notif_channel = (string) get_option( 'login_armor_notif_channel', 'disabled' );
@@ -144,6 +226,8 @@ class Commands extends \WP_CLI_Command {
 		} else {
 			\WP_CLI::line( \WP_CLI::colorize( 'Notifications:  %ROFF%n' ) );
 		}
+		// 2.11.0: the digest can leave while the incident channel is off.
+		\WP_CLI::line( \WP_CLI::colorize( self::digest_status_line() ) );
 
 		// Activity Log.
 		$activity_on = (bool) get_option( 'login_armor_activity_enabled', false );
@@ -311,9 +395,14 @@ class Commands extends \WP_CLI_Command {
 	 * <ip>
 	 * : The IP address to unblock.
 	 *
+	 * [--resolve-incidents]
+	 * : Also resolve the open incidents of this address (brute_force,
+	 * enumeration...), for example after testing the lockout yourself.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp login-armor unblock 192.168.1.100
+	 *     wp login-armor unblock 192.168.1.100 --resolve-incidents
 	 *
 	 * @param array<int,string>    $args       Positional arguments.
 	 * @param array<string,string> $assoc_args Named arguments (unused).
@@ -339,6 +428,19 @@ class Commands extends \WP_CLI_Command {
 		} elseif ( '' === $released['subnet'] ) {
 			\WP_CLI::warning( sprintf( 'IP %s was not blocked.', $ip ) );
 		}
+
+		// 2.11.0: a lockout test opens real incidents; unblocking left them open.
+		if ( ! empty( $assoc_args['resolve-incidents'] ) ) {
+			require_once LOGIN_ARMOR_DIR . 'includes/Detection/Incident.php';
+			$resolved = Incident::bulk_set_status_filtered(
+				array(
+					'status' => Incident::STATUS_ACTIVE,
+					'ip'     => $ip,
+				),
+				Incident::STATUS_RESOLVED
+			);
+			\WP_CLI::success( sprintf( '%d open incident%s for %s resolved.', $resolved, 1 === $resolved ? '' : 's', $ip ) );
+		}
 	}
 
 	/**
@@ -361,6 +463,7 @@ class Commands extends \WP_CLI_Command {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - count
 	 * ---
 	 *
 	 * ## EXAMPLES
@@ -427,6 +530,7 @@ class Commands extends \WP_CLI_Command {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - count
 	 * ---
 	 *
 	 * [--fields=<fields>]
@@ -538,6 +642,7 @@ class Commands extends \WP_CLI_Command {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - count
 	 * ---
 	 *
 	 * [--fields=<fields>]
@@ -614,6 +719,9 @@ class Commands extends \WP_CLI_Command {
 		$rows = \LoginArmor\ActivityLog\ActivityLog::get_logs( $filters, $limit, 0 );
 
 		if ( empty( $rows ) ) {
+			if ( self::count_of_nothing( $assoc_args ) ) {
+				return;
+			}
 			\WP_CLI::log( 'No activity entries found.' );
 			return;
 		}
@@ -801,6 +909,7 @@ class Commands extends \WP_CLI_Command {
 	 *   - json
 	 *   - csv
 	 *   - yaml
+	 *   - count
 	 * ---
 	 *
 	 * [--fields=<fields>]
@@ -861,6 +970,9 @@ class Commands extends \WP_CLI_Command {
 		}
 
 		if ( empty( $users ) ) {
+			if ( self::count_of_nothing( $assoc_args ) ) {
+				return;
+			}
 			\WP_CLI::log( 'No users found.' );
 			return;
 		}
@@ -1073,9 +1185,16 @@ class Commands extends \WP_CLI_Command {
 	 * @param string $ip IP address to add.
 	 */
 	private function do_whitelist_add( string $ip ): void {
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			\WP_CLI::error( 'Invalid IP address.' );
+		// 2.11.0: an address or a range, validated like the settings screen.
+		$entry = \LoginArmor\Support\IpRange::parse( $ip, LimitLogin::SAFELIST_MIN_V4, LimitLogin::SAFELIST_MIN_V6 );
+		if ( is_wp_error( $entry ) ) {
+			\WP_CLI::error(
+				'too_wide' === $entry->get_error_code()
+					? sprintf( '%s is too wide for the safelist: use /16 or narrower for IPv4, /48 or narrower for IPv6.', $ip )
+					: 'Invalid IP address or range.'
+			);
 		}
+		$ip = $entry;
 
 		$list = $this->get_whitelist();
 		if ( in_array( $ip, $list, true ) ) {
@@ -1093,9 +1212,11 @@ class Commands extends \WP_CLI_Command {
 	 * @param string $ip IP address to remove.
 	 */
 	private function do_whitelist_remove( string $ip ): void {
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			\WP_CLI::error( 'Invalid IP address.' );
+		$entry = \LoginArmor\Support\IpRange::parse( $ip, 0, 0 );
+		if ( is_wp_error( $entry ) ) {
+			\WP_CLI::error( 'Invalid IP address or range.' );
 		}
+		$ip = $entry;
 
 		$list = $this->get_whitelist();
 		$key  = array_search( $ip, $list, true );
@@ -1119,6 +1240,9 @@ class Commands extends \WP_CLI_Command {
 		$list = $this->get_whitelist();
 
 		if ( empty( $list ) ) {
+			if ( self::count_of_nothing( $assoc_args ) ) {
+				return;
+			}
 			\WP_CLI::log( 'Safelist is empty.' );
 			return;
 		}
@@ -1168,6 +1292,9 @@ class Commands extends \WP_CLI_Command {
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
 
 		if ( empty( $rows ) ) {
+			if ( self::count_of_nothing( $assoc_args ) ) {
+				return;
+			}
 			\WP_CLI::log( 'No incidents found.' );
 			return;
 		}

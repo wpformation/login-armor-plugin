@@ -11,6 +11,7 @@
 namespace LoginArmor\Notifications\Channels;
 
 use LoginArmor\Notifications\ChannelInterface;
+use LoginArmor\Notifications\Dispatcher;
 
 // Exit if accessed directly.
 if ( ! defined( 'ABSPATH' ) ) {
@@ -67,7 +68,7 @@ class DiscordChannel implements ChannelInterface {
 			],
 			[
 				'name'   => 'Target',
-				'value'  => ( $event['target_username'] ?? '' ) !== '' ? $event['target_username'] : '-',
+				'value'  => ( $event['target_username'] ?? '' ) !== '' ? Dispatcher::escape_discord_markdown( (string) $event['target_username'] ) : '-',
 				'inline' => true,
 			],
 		];
@@ -86,7 +87,8 @@ class DiscordChannel implements ChannelInterface {
 		}
 
 		return [
-			'embeds' => [
+			'allowed_mentions' => [ 'parse' => [] ],
+			'embeds'           => [
 				[
 					'title'       => $title,
 					'description' => sprintf( 'Login Armor Alert - %s', $event['site_name'] ?? '' ),

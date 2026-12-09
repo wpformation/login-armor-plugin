@@ -188,8 +188,13 @@ class TOTP {
 		$cipher = substr( $data, 16 );
 
 		$decrypted = openssl_decrypt( $cipher, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv );
+		if ( false === $decrypted ) {
+			return false;
+		}
 
-		return $decrypted;
+		// CBC can accept padding under the wrong key. The result must also be a usable Base32 secret.
+		$binary = self::base32_decode( $decrypted );
+		return false === $binary || '' === $binary ? false : $decrypted;
 	}
 
 	// ── Private ─────────────────────────────────────────────────────

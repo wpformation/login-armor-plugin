@@ -288,6 +288,30 @@ final class SiteHealth {
 			);
 		}
 
+		// 2.11.0: an administrator's own request from this server's address.
+		if ( $refused && 'local_peer' === LoginArmor::ip_identity_reason() ) {
+			return self::result(
+				$id,
+				__( 'Login Armor may not identify your visitors', 'login-armor' ),
+				'recommended',
+				__( 'Your own visit to the administration reached WordPress from the server\'s own address, with no forwarding header. If a proxy on this server relays your visitors, they all share that address: make the proxy send X-Forwarded-For, add its address to Trusted proxy IPs and choose that header. On a development site served from this machine, you can ignore this.', 'login-armor' ),
+				'limit-login',
+				__( 'Open the brute-force settings', 'login-armor' )
+			);
+		}
+
+		// 2.11.0: a loopback peer carrying a forwarding header, whatever the method.
+		if ( $refused && 'local_proxy' === LoginArmor::ip_identity_reason() ) {
+			return self::result(
+				$id,
+				__( 'Login Armor cannot identify your visitors', 'login-armor' ),
+				'recommended',
+				__( 'A login attempt reached this site from the server\'s own address with a forwarding header: a reverse proxy runs on this server and is not declared, so every visitor shares that local address. Add 127.0.0.1 and ::1 to Trusted proxy IPs and choose the header your proxy sends.', 'login-armor' ),
+				'limit-login',
+				__( 'Open the brute-force settings', 'login-armor' )
+			);
+		}
+
 		if ( $refused ) {
 			return self::result(
 				$id,

@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.10.1
+Stable tag: 2.11.0
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -54,6 +54,8 @@ The optional AI Security Briefing uses your own WordPress AI connector to explai
 
 GPL forever. PHP 8.1+. WordPress 6.8+. Zero dependencies.
 
+Source code: [github.com/wpformation/login-armor-plugin](https://github.com/wpformation/login-armor-plugin), a read-only copy of each version published on WordPress.org.
+
 ---
 
 **Treize modules de sécurité. Une seule extension légère. Aucune version premium.**
@@ -100,6 +102,8 @@ Login Armor est conçu et maintenu par Fabrice Ducarme de [WPFormation](https://
 * [Veille des vulnérabilités WordPress](https://wpformation.com/outils/veille-securite/) sur WPFormation
 
 GPL pour toujours. PHP 8.1+. WordPress 6.8+. Zéro dépendance.
+
+Code source : [github.com/wpformation/login-armor-plugin](https://github.com/wpformation/login-armor-plugin), copie en lecture seule de chaque version publiée sur WordPress.org.
 
 == Installation ==
 
@@ -154,6 +158,8 @@ One option can, and it says so on its own row: Force HTTPS. It is off by default
 
 If you cannot reach a shell either, there is a break-glass switch: add `define( 'LOGIN_ARMOR_SAFE_MODE', true );` to `wp-config.php`. `wp-login.php` answers again, the second factor is not demanded, the request firewall and the bot challenge drop back to logging only, and Force HTTPS stops enforcing all four of its effects, without any setting being rewritten. It is a constant and not an option, so it cannot be flipped from the database, and it is read once, while the plugin file loads: only code that runs before that can arm it, which means `wp-config.php`, a must-use plugin, or a plugin that loads earlier. A theme, or anything running on a WordPress hook, cannot, because by then the answer is already fixed. Brute-force lockouts are deliberately left running: clear your own address from the admin notice, or with `wp login-armor rescue --ip=<your ip> --yes`, which also lifts a blocked network that contains it. Delete the line to restore full protection. The "Block subnet" button refuses the network your own address belongs to.
 
+To test the lockout, start from an address that is neither this server's own nor on the IP safelist: a failed login sent from the server itself (curl to 127.0.0.1) is never counted. Afterwards, `wp login-armor unblock <ip> --resolve-incidents` lifts the lock and closes the incidents the test opened. The IP safelist takes ranges too, for example `2001:db8:abcd::/48` for an IPv6 prefix whose addresses change every day; ranges wider than /16 (IPv4) or /48 (IPv6) are refused.
+
 = Does it slow my site down? =
 
 No. Everything is lazy-loaded and indexed. On a normal login flow the extra SQL cost is under 2 ms.
@@ -165,6 +171,14 @@ Yes. Choose the proxy header in Settings and list the exact IP addresses or CIDR
 = Does it work with multisite? =
 
 Yes, subdomain and subfolder. Each site has its own modules, logs, and thresholds.
+
+= Does it work on nginx? =
+
+Yes. Three hardening options act only through .htaccess files: PHP in uploads, directory listing and system files. nginx and IIS never read those files, so on these servers the Hardening screen marks the three "No effect on this server", leaves them out of the score (and out of `wp login-armor status`), and shows the equivalent nginx rule to add to your server configuration. nginx lists no directory unless `autoindex on` is set.
+
+= Will the security headers replace the ones my site already sends? =
+
+No. A header another plugin, or a must-use plugin, has already sent is kept as it is. On the login page only, the two weaker defaults WordPress sets itself (`X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`) are replaced by stricter ones. A header added by the server configuration (nginx `add_header`, Apache `Header`) is invisible to WordPress: if your server already sends these headers, leave the site-wide headers option off.
 
 = Does it work with Roots Bedrock, or with WordPress in its own directory? =
 
@@ -178,6 +192,8 @@ Yes. It was checked on a clone of a real headless back end (Nginx, Redis object 
 
 Turn on headless mode (Settings > Headless back end). It keeps "Restrict REST API" and "Disable application passwords" off, the two settings that close what your front end reads and refuse what your scripts write with, whether the change comes from the screen, an import or WP-CLI. The Request Firewall never inspects REST requests, so it leaves your API alone, even in blocking mode, and it does not protect it either. Only its "Bad user agents" family blocks pages outside the REST API (feeds, the sitemap) when curl or python request them.
 
+A request for `wp-login.php` or the dashboard by a visitor who is not signed in gets exactly the 404 a missing page gets, headless or not: a hidden address must not be told apart from a page that does not exist, so keep both identical. To replace your theme's 404 (a "Powered by" footer on a headless back end, for example), use WordPress's `template_include` filter for every 404: a must-use plugin returns its own template file when `is_404()` is true, and Login Armor serves that same file on the hidden addresses. The `login_armor_headless_neutral_404` filter (off by default) makes a headless back end answer a minimal page there instead, at the cost of telling those addresses apart from a missing page. "Obfuscate author slugs" changes author URLs in anonymous REST answers (`yoast_head_json`, `_embed=author`), so your front end's structured data changes at its next rebuild.
+
 Failed application passwords are logged and shown as their own incident, "Application password refused". Only unknown accounts count toward the lockout: an application password cannot be guessed, while a script holding a revoked one would otherwise lock your own address. Login Armor also records which networks each application password is used from, and alerts you the first time one is used from a hosting provider it has never been used from; you approve the network from the user's profile if it is one of your services. On a multisite network, a site administrator cannot approve the network of a password that belongs to another account, because WordPress requires the "manage_network_users" capability to edit another profile: a super administrator can, and everyone can on their own profile.
 
 If fail2ban watches the hidden login URL, count HTTP 429 too: it is what Login Armor answers once it locks an address. Do not add a fail2ban jail on the 401 answers of the REST API: it would ban the cloud addresses your front end reads from, for the whole site.
@@ -188,7 +204,7 @@ Yes. The Activity Log can forward every entry to an HTTPS endpoint you own (Sett
 
 = Can fail2ban ban the addresses LoginArmor counts? =
 
-Yes. Turn on "Write failures and lockouts to the system log" (Settings > Brute force). Each failed login that counts toward the lockout, and each lockout, then writes one line under the identity `login-armor`, facility auth: `auth_failure ip=<address> vector=<form|xmlrpc|rest|other> reason=<code>` and `lockout ip=<address> level=<1|2>`. Never the login typed. A wrong application password of an existing account is not counted, so fail2ban never bans your own scripts. Filter (`/etc/fail2ban/filter.d/login-armor.conf`): `[Definition]` then `failregex = login-armor\[\d+\]: (?:auth_failure|lockout) ip=<HOST>`. Jail, with the systemd journal: `[login-armor]`, `enabled = true`, `backend = systemd`, `journalmatch = SYSLOG_IDENTIFIER=login-armor`, `maxretry = 5`, `findtime = 600`, `bantime = 3600`; with a log file instead of the journal, `logpath = /var/log/auth.log`. Setting up fail2ban is done as root on the server, and LoginArmor's allow list does not stop fail2ban: add your own addresses to `ignoreip`.
+Yes. Turn on "Write failures and lockouts to the system log" (Settings > Brute force). Each failed login that counts toward the lockout, and each lockout, then writes one line under the identity `login-armor`, facility auth: `auth_failure ip=<address> vector=<form|xmlrpc|rest|other> reason=<code>` and `lockout ip=<address> level=<1|2>`. Never the login typed. A wrong application password of an existing account is not counted, so fail2ban never bans your own scripts. Filter (`/etc/fail2ban/filter.d/login-armor.conf`): `[Definition]` then `failregex = login-armor\[\d+\]: (?:auth_failure|lockout) ip=<HOST>`. Jail, with the systemd journal: `[login-armor]`, `enabled = true`, `backend = systemd`, `journalmatch = SYSLOG_IDENTIFIER=login-armor`, `maxretry = 5`, `findtime = 600`, `bantime = 3600`; with a log file instead of the journal, `logpath = /var/log/auth.log`. Setting up fail2ban is done as root on the server, and LoginArmor's allow list does not stop fail2ban: add your own addresses to `ignoreip`. To check the filter against the journal: `fail2ban-regex -m "SYSLOG_IDENTIFIER=login-armor" systemd-journal /etc/fail2ban/filter.d/login-armor.conf` (the form that works with fail2ban 1.0.2, Ubuntu 24.04).
 
 = Can I use LoginArmor alongside Wordfence / iThemes Security / Solid Security? =
 
@@ -273,6 +289,21 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.0 =
+Three new protections, fixes from two security audits, and the Divi 5 fix. Updating is recommended for every site.
+
+* New - Missing root .htaccess: on Apache or LiteSpeed, saving the Hardening settings creates it with the Login Armor rules only, then checks that the home page still answers. A server error removes it at once. An update alone writes nothing.
+* New - Slow distributed attacks: 10 addresses in 24 hours on one username open an incident (5 in 30 minutes still do).
+* New - When the site's security keys change, the authenticator secret can no longer be read. The two-factor screen now says so and lists the ways out, these attempts count toward no lockout, and the administrator is alerted.
+* New - Two-factor grace period: a blocked account gets an e-mail giving the cause, and a reminder goes out 48 hours before the deadline.
+* New - CIDR ranges in the safelist, and the equivalent nginx rule for the three settings that only work through .htaccess.
+* Security - Blocked networks written in CIDR now really block. Networks imported earlier become active on update.
+* Security - REST API restriction, XML-RPC blocking and author enumeration close bypasses through a POST body, an encoded path or a list.
+* Security - Idle timeout: an expired session is refused on admin-ajax.php, and every session of the account is closed.
+* Fixed - "Hide WordPress version" broke the Divi 5 Visual Builder text editor: only a ?ver= equal to the WordPress version is replaced, and nothing applies to a logged-in user.
+* Fixed - "Save all changes" ended in an error 500 when the Activity Log was off.
+* Fixed - With WP-CLI 3, the first command after activating the plugin ended without any output.
+
 = 2.10.1 =
 Security release: ten fixes from a security audit of 2.10.0. Updating is recommended for every site. No setting changes.
 
@@ -297,19 +328,10 @@ Fixes from an audit of 2.9.0, and what a real headless back end asked for. Works
 * New - The scheduled digest can go to its own e-mail address, without incident mail.
 * New - `define( 'LOGIN_ARMOR_CLI_HIDE_SLUG', true );` keeps the hidden address out of `wp login-armor status` (shown with `--show-slug`).
 
-= 2.9.0 =
-Headless back ends and application passwords.
-
-* New - Headless mode (Settings > Headless back end) keeps "Restrict REST API" and "Disable application passwords" off, from the screen, an import or WP-CLI, and says what it turned off. Two Site Health checks in that mode: back end indexed, accounts listed to anonymous visitors.
-* New - Failed application passwords are logged, with a Source filter on the Events tab and their own incident type. Only unknown accounts count toward the lockout, and the journal keeps at most 20 rows per address and hour.
-* New - Application-password monitoring: which networks each password is used from, on the user's profile, and an alert the first time one is used from a new hosting provider. Networks are identified by confirmed reverse DNS; IP Geolocation, when you turn it on, adds the AS number and the operator.
-* Changed - A signed-in administrator, or a valid application password, is no longer refused /wp/v2/users from a locked address.
-* Fixed - The lockout gate of the REST API did not recognise the route in the ?rest_route= form, with encoded letters, in capitals or under a custom REST prefix.
-* Fixed - Notifications on the plugin screens were drawn without background or border.
-* Fixed - The FAQ said the Request Firewall must stay out of blocking mode on a headless back end. It never inspects REST requests.
-
-
 == Upgrade Notice ==
+
+= 2.11.0 =
+New: root .htaccess created on Apache and LiteSpeed, slow distributed attacks, unreadable authenticator secret. Security fixes from two audits. Blocked networks imported in CIDR become active on update. Fixes the Divi 5 editor with "Hide WordPress version".
 
 = 2.10.1 =
 Security release, recommended for every site: two-factor authentication on multisite networks, the hidden login URL, the brute-force counter, the honeypot, the request firewall and the bot challenge.

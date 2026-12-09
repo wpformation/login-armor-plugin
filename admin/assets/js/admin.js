@@ -319,6 +319,13 @@
 	window.LA = window.LA || {};
 	window.LA.toast = toast;
 
+	// True when a login_armor_save_hardening answer stored the settings but
+	// could not write them to .htaccess (admin/class-admin.php,
+	// ajax_save_hardening(): success, applied === false, message).
+	function hardeningNotApplied(json) {
+		return !!(json && json.success && json.data && json.data.applied === false);
+	}
+
 	function postAction(actionName, payload) {
 		if (!adminNonce) {
 			toast('Missing nonce, reload the page.', 'error');
@@ -1017,7 +1024,14 @@
 			}).then(function (r) { return r.json(); }).then(function (json) {
 				btn.disabled = false;
 				if (json && json.success) {
-					toast('Hardening settings saved.', 'success');
+					// Issue #20: a rule saved in the database but refused by
+					// the .htaccess file answers success with applied === false
+					// and the reason. The toast used to say "saved" anyway.
+					if (hardeningNotApplied(json)) {
+						toast(json.data.message || 'Hardening settings saved, but not applied.', 'error');
+					} else {
+						toast('Hardening settings saved.', 'success');
+					}
 					if (updateHardeningScoreGlobal) { updateHardeningScoreGlobal(); }
 					if (window._laStickyHide) { window._laStickyHide(); }
 				} else {
@@ -2359,7 +2373,18 @@
 							break;
 						}
 					}
-					toast('All changes saved.', 'success');
+					// Issue #20: the Hardening answer may say the rule is saved
+					// but not applied. "All changes saved." would then be the
+					// one sentence on screen that is not true.
+					var notApplied = null;
+					for (var na = 0; na < results.length; na++) {
+						if (hardeningNotApplied(results[na])) { notApplied = results[na]; break; }
+					}
+					if (notApplied) {
+						toast(notApplied.data.message || 'Hardening settings saved, but not applied.', 'error');
+					} else {
+						toast('All changes saved.', 'success');
+					}
 					if (updateHardeningScoreGlobal) { updateHardeningScoreGlobal(); }
 					if (window._laStickyHide) { window._laStickyHide(); }
 					// Update the URL preview after saving hide settings
@@ -2411,8 +2436,9 @@
 		function updateHardeningScore() {
 			// Per-group "N / M" pills (sub-sections inside the Hardening form).
 			document.querySelectorAll('[data-la-harden-group]').forEach(function (grp) {
-				var rows = grp.querySelectorAll('[data-la-toggle]:not([data-la-headless-locked])');
-				var rowsOn = grp.querySelectorAll('[data-la-toggle]:not([data-la-headless-locked]) input[type="checkbox"]:checked');
+				// 2.11.0: a toggle that does nothing on this server ([data-la-inert]) leaves the count too.
+				var rows = grp.querySelectorAll('[data-la-toggle]:not([data-la-headless-locked]):not([data-la-inert])');
+				var rowsOn = grp.querySelectorAll('[data-la-toggle]:not([data-la-headless-locked]):not([data-la-inert]) input[type="checkbox"]:checked');
 				var countEl = grp.querySelector('[data-la-harden-group-count]');
 				if (countEl) { countEl.textContent = rowsOn.length + ' / ' + rows.length; }
 			});
@@ -2424,8 +2450,10 @@
 			if (!wrapper) { return; }
 			// 2.9.0: boxes headless mode keeps off are disabled, and the server
 			// leaves them out of its own count.
-			var allBoxes    = form.querySelectorAll('input[type="checkbox"]:not(:disabled)');
-			var activeBoxes = form.querySelectorAll('input[type="checkbox"]:not(:disabled):checked');
+			// 2.11.0: and so does a toggle that does nothing on this server.
+			var notInert    = function (b) { return !b.closest('[data-la-inert]'); };
+			var allBoxes    = Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]:not(:disabled)'), notInert);
+			var activeBoxes = Array.prototype.filter.call(form.querySelectorAll('input[type="checkbox"]:not(:disabled):checked'), notInert);
 			var total       = allBoxes.length;
 			var active      = activeBoxes.length;
 

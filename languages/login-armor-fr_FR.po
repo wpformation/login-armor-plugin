@@ -5343,6 +5343,10 @@ msgstr "Détection et journaux désactivés."
 msgid "Hardening settings saved."
 msgstr "Réglages de durcissement enregistrés."
 
+#: admin/class-admin.php:413
+msgid "Hardening settings saved, but not applied."
+msgstr "Réglages de durcissement enregistrés, mais non appliqués."
+
 #: admin/class-admin.php:350
 msgid "Hide Login enabled."
 msgstr "Hide Login activé."
@@ -9774,3 +9778,140 @@ msgstr "%s masque déjà la page de connexion sur ce site : désactivez-la avant
 #. 2.10.0
 msgid "Login Armor's hidden login address is suspended while %1$s is active: %1$s hides the login page instead. Deactivate %2$s to give the hidden address back to Login Armor."
 msgstr "L’URL de connexion masquée de Login Armor est suspendue tant que %1$s est active : %1$s masque la page de connexion à sa place. Désactivez %2$s pour rendre l’URL masquée à Login Armor."
+
+#. 2.11.0
+msgid "Login Armor received a login attempt from this server's own address (127.0.0.1 or ::1) carrying a forwarding header: a reverse proxy runs on this server and is not declared. Until it is, every visitor shares that local address and per-client lockouts cannot tell them apart. Add 127.0.0.1 and ::1 to Trusted proxy IPs in Login Armor settings, and choose the header your proxy sends."
+msgstr "Login Armor a reçu une tentative de connexion venue de l’adresse du serveur lui-même (127.0.0.1 ou ::1) avec un en-tête de transfert : un proxy inverse tourne sur ce serveur sans être déclaré. Tant qu’il ne l’est pas, tous les visiteurs partagent cette adresse locale et les verrouillages par client ne peuvent pas les distinguer. Ajoutez 127.0.0.1 et ::1 aux IP des proxies de confiance dans les réglages de Login Armor, et choisissez l’en-tête que votre proxy envoie."
+
+#. 2.11.0
+msgid "No effect on this server."
+msgstr "Sans effet sur ce serveur."
+
+#. 2.11.0
+msgid "This protection is written to .htaccess, which %s does not read, so it is left out of the score. Add the rule below to your server configuration instead."
+msgstr "Cette protection s’écrit dans un fichier .htaccess, que %s ne lit pas : elle sort donc du score. Ajoutez plutôt la règle ci-dessous à la configuration de votre serveur."
+
+#. 2.11.0
+msgid "nginx lists no directory unless autoindex is on: there is usually nothing to add."
+msgstr "nginx ne liste aucun dossier tant que autoindex n’est pas activé : il n’y a en général rien à ajouter."
+
+#. 2.11.0
+msgid "Equivalent nginx rule"
+msgstr "Règle nginx équivalente"
+
+#. 2.11.0
+msgid "\"Obfuscate author slugs\" is on: author URLs change in anonymous REST responses (yoast_head_json, _embed=author), and so does the structured data of your front end at its next rebuild."
+msgstr "« Brouiller les slugs d’auteurs et autrices » est allumé : les adresses d’auteur changent dans les réponses REST anonymes (yoast_head_json, _embed=author), et donc les données structurées de votre front à sa prochaine régénération."
+
+#. 2.11.0
+msgid "These client IPs will never be locked out. One address or range per line (CIDR, for example 2001:db8:abcd::/48 for an IPv6 prefix whose addresses change every day). Ranges wider than /16 (IPv4) or /48 (IPv6) are refused. Localhost is automatically safe only in direct-connection mode."
+msgstr "Ces adresses IP ne seront jamais verrouillées. Une adresse ou une plage par ligne (CIDR, par exemple 2001:db8:abcd::/48 pour un préfixe IPv6 dont les adresses changent chaque jour). Les plages plus larges que /16 (IPv4) ou /48 (IPv6) sont refusées. L’adresse locale n’est automatiquement sûre qu’en connexion directe."
+
+#. 2.11.0
+msgid "A header another plugin has already sent is kept, never replaced. A header added by your server configuration (nginx add_header, Apache Header) is invisible to WordPress: if your server already sends these headers, leave this off."
+msgstr "Un en-tête déjà envoyé par une autre extension est conservé, jamais remplacé. Un en-tête ajouté par la configuration de votre serveur (add_header de nginx, Header d’Apache) est invisible pour WordPress : si votre serveur envoie déjà ces en-têtes, laissez ce réglage éteint."
+
+#. 2.11.0
+msgid "%s is too wide for the IP safelist"
+msgstr "%s est trop large pour la liste blanche IP"
+
+#. 2.11.0
+msgid "Strip the version from page source and feeds. Script and style URLs get a fingerprint instead, so browsers still fetch new files after an update."
+msgstr "Supprime la version du code source des pages et des flux. Les adresses des scripts et des styles reçoivent une empreinte à la place, pour que les navigateurs chargent bien les nouveaux fichiers après une mise à jour."
+
+#. 2.11.0
+msgid "Page not found."
+msgstr "Page introuvable."
+
+#. 2.11.0
+msgid "%s is too wide for the IP safelist: use a range of /16 or narrower for IPv4, /48 or narrower for IPv6."
+msgstr "%s est trop large pour la liste blanche IP : utilisez une plage de /16 ou plus étroite en IPv4, de /48 ou plus étroite en IPv6."
+
+#. 2.11.0
+msgid "%s is not an IP address or a range."
+msgstr "%s n’est ni une adresse IP ni une plage."
+
+#. 2.11.0
+msgid "A login attempt reached this site from the server's own address with a forwarding header: a reverse proxy runs on this server and is not declared, so every visitor shares that local address. Add 127.0.0.1 and ::1 to Trusted proxy IPs and choose the header your proxy sends."
+msgstr "Une tentative de connexion est arrivée depuis l’adresse du serveur lui-même avec un en-tête de transfert : un proxy inverse tourne sur ce serveur sans être déclaré, donc tous les visiteurs partagent cette adresse locale. Ajoutez 127.0.0.1 et ::1 aux IP des proxies de confiance et choisissez l’en-tête que votre proxy envoie."
+
+#. 2.11.0
+msgid "Your own visit to the administration reached WordPress from this server's own address (127.0.0.1 or ::1), with no forwarding header. If a proxy on this server relays your visitors, they all share that address and per-client lockouts cannot tell them apart: make the proxy send X-Forwarded-For, add its address to Trusted proxy IPs and choose that header. On a development site served from this machine, you can ignore this."
+msgstr "Votre propre visite de l’administration est arrivée à WordPress depuis l’adresse du serveur lui-même (127.0.0.1 ou ::1), sans en-tête de transfert. Si un proxy sur ce serveur relaie vos visiteurs, ils partagent tous cette adresse et les verrouillages par client ne peuvent pas les distinguer : faites envoyer X-Forwarded-For par le proxy, ajoutez son adresse aux IP des proxies de confiance et choisissez cet en-tête. Sur un site de développement servi depuis cette machine, vous pouvez l’ignorer."
+
+#. 2.11.0
+msgid "Login Armor may not identify your visitors"
+msgstr "Login Armor ne distingue peut-être pas vos visiteurs"
+
+#. 2.11.0
+msgid "Your own visit to the administration reached WordPress from the server's own address, with no forwarding header. If a proxy on this server relays your visitors, they all share that address: make the proxy send X-Forwarded-For, add its address to Trusted proxy IPs and choose that header. On a development site served from this machine, you can ignore this."
+msgstr "Votre propre visite de l’administration est arrivée à WordPress depuis l’adresse du serveur lui-même, sans en-tête de transfert. Si un proxy sur ce serveur relaie vos visiteurs, ils partagent tous cette adresse : faites envoyer X-Forwarded-For par le proxy, ajoutez son adresse aux IP des proxies de confiance et choisissez cet en-tête. Sur un site de développement servi depuis cette machine, vous pouvez l’ignorer."
+
+msgid "[%s] Your login was refused: the two-factor setup deadline has passed"
+msgstr "[%s] Votre connexion a été refusée : le délai de configuration de la double authentification est dépassé"
+
+msgid "A sign-in to your account on %1$s with the correct password was refused on %2$s. Two-factor authentication is required for your account, and the setup deadline was %3$s."
+msgstr "Une tentative de connexion à votre compte sur %1$s avec le bon mot de passe a été refusée le %2$s. La double authentification est obligatoire pour votre compte et le délai de configuration a expiré le %3$s."
+
+msgid "The sign-in screen may show a generic error to avoid telling someone whether a password is correct."
+msgstr "L’écran de connexion peut afficher une erreur générique pour éviter de révéler si le mot de passe est correct."
+
+msgid "Ask a site administrator to restart your setup period using “Restart 2FA grace” in the Users list or the command %s. Then sign in and set up two-factor authentication in your profile before the new deadline."
+msgstr "Demandez à un administrateur ou une administratrice du site de relancer votre délai de configuration depuis la liste des comptes avec l’action « Relancer le délai 2FA » ou avec la commande %s. Connectez-vous ensuite et configurez la double authentification dans votre profil avant la nouvelle échéance."
+
+msgid "If you did not try to sign in, someone knows your password. Ask the administrator to change it as well."
+msgstr "Si vous n’êtes pas à l’origine de cette tentative, quelqu’un connaît votre mot de passe. Demandez également à l’administrateur ou à l’administratrice de le changer."
+
+msgid "[%1$s] Set up two-factor authentication before %2$s"
+msgstr "[%1$s] Configurez la double authentification avant le %2$s"
+
+msgid "Two-factor authentication is required for your account on %1$s. Set it up before %2$s. After that deadline, sign-in will be refused until a site administrator restarts your setup period."
+msgstr "La double authentification est obligatoire pour votre compte sur %1$s. Configurez-la avant le %2$s. Après cette échéance, la connexion sera refusée jusqu’à ce qu’un administrateur ou une administratrice du site relance votre délai de configuration."
+
+msgid "Sign in, open your profile (Users > Profile), and follow the instructions in the two-factor authentication section. If you have already done this, you can ignore this message."
+msgstr "Connectez-vous, ouvrez votre profil (Comptes > Profil) et suivez les instructions de la section consacrée à la double authentification. Si vous l’avez déjà configurée, vous pouvez ignorer ce message."
+
+#: includes/class-session-manager.php:271
+msgid "Your session has expired after a period of inactivity. Reload the page and log in again."
+msgstr "Votre session a expiré après une période d’inactivité. Rechargez la page, puis reconnectez-vous."
+
+#: admin/class-admin.php:938
+msgid "No settings were saved. Enter one IP address or range per line in the IP safelist. Use /16 or narrower for IPv4 ranges and /48 or narrower for IPv6 ranges."
+msgstr "Aucun réglage n’a été enregistré. Saisissez une adresse IP ou une plage par ligne dans la liste blanche IP. Utilisez /16 ou plus étroit pour les plages IPv4, et /48 ou plus étroit pour les plages IPv6."
+
+#: admin/class-admin.php:2228
+msgid "Enter one IP address or range per line in the IP safelist."
+msgstr "Saisissez une adresse IP ou une plage par ligne dans la liste blanche IP."
+
+#: admin/views/sections/hardening.php:199
+msgid "Place this rule in the server block before the location that forwards PHP requests to PHP-FPM. After reloading nginx, request an empty .php file you placed in the uploads directory. It should return HTTP 403. Then remove the test file."
+msgstr "Placez cette règle dans le bloc server, avant la location qui transmet les requêtes PHP à PHP-FPM. Après le rechargement de nginx, demandez un fichier .php vide que vous avez déposé dans le dossier des téléversements. Il doit répondre HTTP 403. Supprimez ensuite ce fichier de test."
+
+#: includes/Notifications/Dispatcher.php:298
+#: includes/ActivityLog/Loggers/TwoFactorLogger.php:161
+msgid "The stored authenticator app secret could not be decrypted."
+msgstr "Le secret enregistré de l’application d’authentification n’a pas pu être déchiffré."
+
+#: includes/Notifications/Dispatcher.php:301
+msgid "User #%d"
+msgstr "Compte n°%d"
+
+#. translators: %s: WP-CLI command an administrator can use to reset two-factor authentication.
+#: includes/TwoFactor/TwoFactor.php:1566
+msgid "This site can no longer verify codes from your authenticator app because the site security keys have changed. Use a backup code, choose another method if one is available, or ask an administrator to reset two-factor authentication for your account using %s."
+msgstr "Ce site ne peut plus vérifier les codes de votre application d’authentification, car ses clés de sécurité ont changé. Utilisez un code de secours, choisissez une autre méthode si elle est disponible, ou demandez à un administrateur ou une administratrice de réinitialiser la double authentification de votre compte avec %s."
+
+#. translators: %s: full path of the missing .htaccess file.
+#: includes/class-hardening.php:1032
+msgid "%s is missing, so the rule is not applied yet. Save the Hardening settings: Login Armor will create the file with its rules only, then check that the site still answers."
+msgstr "%s est absent, la règle n’est donc pas encore appliquée. Enregistrez les réglages de durcissement : Login Armor créera le fichier avec ses seules règles, puis vérifiera que le site répond toujours."
+
+#. translators: %s: full path of the missing .htaccess file.
+#: includes/class-hardening.php:1038
+msgid "%s is missing. Login Armor could not identify the web server, so it left the rule unapplied. Check with your hosting provider whether the site uses .htaccess, then save the Hardening settings again."
+msgstr "%s est absent. Login Armor n’a pas pu identifier le serveur web et n’a donc pas appliqué la règle. Demandez à votre hébergeur si le site utilise les fichiers .htaccess, puis enregistrez à nouveau les réglages de durcissement."
+
+#. translators: %s: full path of the .htaccess file.
+#: includes/class-hardening.php:1045
+msgid "Login Armor created %s, but the site then answered with a server error, so it removed the file at once. This server does not accept these .htaccess rules: ask your hosting provider, or leave the setting off."
+msgstr "Login Armor a créé %s, mais le site a ensuite répondu par une erreur serveur : le fichier a donc été retiré aussitôt. Ce serveur n’accepte pas ces règles .htaccess. Demandez à votre hébergeur, ou laissez ce réglage désactivé."

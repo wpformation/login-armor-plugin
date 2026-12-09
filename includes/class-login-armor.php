@@ -58,6 +58,8 @@ class LoginArmor {
 		'login_armor_cleanup_rate_key',
 		'login_armor_geoip_prefetch',
 		'login_armor_notif_digest',
+		// 2.11.0: one refusal notice per blocked account, queued at login.
+		'login_armor_2fa_blocked_mail',
 		// 2.9.0: single event, scheduled by a new usage row (AppPasswords\Usage).
 		// Listed here only so deactivation and uninstall clear it: it is never
 		// scheduled by schedule_site_crons() as a recurring event.
@@ -151,6 +153,8 @@ class LoginArmor {
 		require_once LOGIN_ARMOR_DIR . 'includes/Support/Csv.php';
 		require_once LOGIN_ARMOR_DIR . 'includes/Support/SafeUrl.php';
 		require_once LOGIN_ARMOR_DIR . 'includes/Support/Syslog.php';
+		require_once LOGIN_ARMOR_DIR . 'includes/Support/IpRange.php';
+		require_once LOGIN_ARMOR_DIR . 'includes/Support/ServerSoftware.php';
 		require_once LOGIN_ARMOR_DIR . 'includes/class-icons.php';
 		require_once LOGIN_ARMOR_DIR . 'includes/class-security-score.php';
 		require_once LOGIN_ARMOR_DIR . 'includes/class-hide-login.php';
@@ -685,7 +689,93 @@ class LoginArmor {
 			}
 		}
 
+		if ( version_compare( $stored, '2.11.0', '<' ) && version_compare( $target, '2.11.0', '>=' ) ) {
+			// A refused ALTER stays pending, but is retried at most once an
+			// hour: this ladder runs on every request until it completes.
+			$pending = false !== get_transient( 'login_armor_index_retry' );
+			if ( $pending || ! self::upgrade_distributed_index() ) {
+				if ( ! $pending ) {
+					set_transient( 'login_armor_index_retry', 1, HOUR_IN_SECONDS );
+				}
+				// Earlier ladder steps can stamp the current version via dbDelta.
+				// They finished, but a refused ALTER must remain eligible for retry.
+				update_option( 'login_armor_db_version', version_compare( $stored, '2.10.0', '<' ) ? '2.10.0' : $stored, false );
+				return;
+			}
+		}
+
 		update_option( 'login_armor_db_version', $target, false );
+	}
+
+	/**
+	 * Upgrade the local logs and cover provisioned sites on a network upgrade.
+	 * Only the main site walks the network. A subsite can upgrade on its own
+	 * first request while the network pass is still pending.
+	 *
+	 * @since 2.11.0
+	 */
+	private static function upgrade_distributed_index(): bool {
+		if ( ! self::ensure_distributed_index() ) {
+			return false;
+		}
+		if ( ! is_multisite() || ! is_main_site() || ! is_plugin_active_for_network( LOGIN_ARMOR_BASENAME ) ) {
+			return true;
+		}
+
+		$current = get_current_blog_id();
+		$ok      = true;
+		self::each_site(
+			static function ( int $site_id ) use ( $current, &$ok ): void {
+				if ( $site_id === $current ) {
+					return;
+				}
+				switch_to_blog( $site_id );
+				try {
+					// Sites not provisioned yet receive the index in their CREATE TABLE.
+					if ( '' !== get_option( 'login_armor_db_version', '' ) || false !== get_option( 'login_armor_limit_enabled' ) ) {
+						if ( ! self::ensure_distributed_index() ) {
+							$ok = false;
+						}
+					}
+				} finally {
+					restore_current_blog();
+				}
+			},
+			get_current_network_id()
+		);
+		return $ok;
+	}
+
+	/**
+	 * Add the account/time index once to the current site's login events.
+	 *
+	 * @since 2.11.0
+	 */
+	private static function ensure_distributed_index(): bool {
+		global $wpdb;
+		$table = $wpdb->prefix . 'login_armor_logs';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the actual index on this site's table.
+		$indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table ) );
+		if ( ! is_array( $indexes ) || '' !== $wpdb->last_error ) {
+			return false;
+		}
+		// An operator may already have added the same index under another name.
+		// The account may be a 191-character prefix (utf8mb4 under the 767-byte
+		// limit of older InnoDB row formats), as WordPress indexes its own columns.
+		$keys = array();
+		foreach ( $indexes as $part ) {
+			$full = null === $part->Sub_part || ( 'username' === $part->Column_name && (int) $part->Sub_part >= 191 );
+			if ( $full && 'BTREE' === $part->Index_type ) {
+				$keys[ $part->Key_name ][ (int) $part->Seq_in_index ] = $part->Column_name;
+			}
+		}
+		foreach ( $keys as $columns ) {
+			if ( 'username' === ( $columns[1] ?? '' ) && 'log_time' === ( $columns[2] ?? '' ) ) {
+				return true;
+			}
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- One-time schema upgrade.
+		return false !== $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD INDEX username_log_time (username(191), log_time)', $table ) );
 	}
 
 	/**
@@ -1405,9 +1495,10 @@ class LoginArmor {
 	 *
 	 * @since 2.6.1
 	 *
-	 * @param callable $callback fn( int $site_id ): bool|mixed
+	 * @param callable $callback   fn( int $site_id ): bool|mixed
+	 * @param int      $network_id Limit the walk to this network when supplied.
 	 */
-	public static function each_site( callable $callback ): void {
+	public static function each_site( callable $callback, int $network_id = 0 ): void {
 		$offset = 0;
 
 		do {
@@ -1415,6 +1506,7 @@ class LoginArmor {
 				[
 					'fields'                 => 'ids',
 					'number'                 => self::SITE_PAGE_SIZE,
+					'network_id'             => $network_id,
 					'offset'                 => $offset,
 					'orderby'                => 'id',
 					'order'                  => 'ASC',
@@ -1774,6 +1866,7 @@ class LoginArmor {
 			PRIMARY KEY (id),
 			KEY ip (ip),
 			KEY log_time (log_time),
+			KEY username_log_time (username(191), log_time),
 			KEY status (status)
 		) $charset_collate;";
 
@@ -2493,15 +2586,96 @@ class LoginArmor {
 			return false;
 		}
 		$packed = inet_pton( $ip );
-		if ( false === $packed || $packed === inet_pton( '::' ) || $packed === inet_pton( '::1' ) ) {
+		if ( false === $packed || $packed === inet_pton( '::' ) ) {
+			return false;
+		}
+		return ! self::is_loopback_ip( $ip );
+	}
+
+	/**
+	 * Whether an address is this machine's own: 127.0.0.0/8, ::1, or
+	 * ::ffff:127.x.x.x (IPv4-mapped IPv6 loopback).
+	 *
+	 * @since 2.11.0
+	 */
+	public static function is_loopback_ip( string $ip ): bool {
+		$packed = false === filter_var( $ip, FILTER_VALIDATE_IP ) ? false : inet_pton( $ip );
+		if ( false === $packed ) {
 			return false;
 		}
 		if ( 4 === strlen( $packed ) ) {
-			return 127 !== ord( $packed[0] );
+			return 127 === ord( $packed[0] );
 		}
-		// IPv4-mapped IPv6 loopback, for example ::ffff:127.0.0.1.
+		if ( inet_pton( '::1' ) === $packed ) {
+			return true;
+		}
 		$mapped_prefix = str_repeat( "\0", 10 ) . "\xff\xff";
-		return ! ( str_starts_with( $packed, $mapped_prefix ) && 127 === ord( $packed[12] ) );
+		return str_starts_with( $packed, $mapped_prefix ) && 127 === ord( $packed[12] );
+	}
+
+	/** Forwarding headers a reverse proxy adds to the request it relays. */
+	private const FORWARDING_HEADERS = array( 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_CF_CONNECTING_IP', 'HTTP_TRUE_CLIENT_IP' );
+
+	/**
+	 * What a loopback client address means for this request.
+	 *
+	 * get_client_ip() never believes a forwarded loopback address, so a
+	 * loopback result is always the TCP peer itself. Without a forwarding
+	 * header that peer is the server talking to itself (curl, a test, a
+	 * task): 'self'. With one, a reverse proxy runs on this server and is not
+	 * declared, so every visitor arrives as this address: 'local_proxy'.
+	 * Any other address: ''.
+	 *
+	 * @since 2.11.0
+	 */
+	public static function local_peer_reason( string $ip ): string {
+		if ( ! self::is_loopback_ip( $ip ) ) {
+			return '';
+		}
+		foreach ( self::FORWARDING_HEADERS as $header ) {
+			if ( ! empty( $_SERVER[ $header ] ) ) {
+				return 'local_proxy';
+			}
+		}
+		return 'self';
+	}
+
+	/**
+	 * Record why visitors cannot be told apart, for the administrator notice
+	 * and Site Health: 'local_proxy', 'local_peer' or 'declared_proxy'.
+	 *
+	 * Written only when the pending warning says something else, so a
+	 * request does not write while the same warning is already waiting.
+	 *
+	 * @since 2.11.0
+	 */
+	public static function flag_ip_identity( string $reason ): void {
+		if ( self::ip_identity_reason() === $reason ) {
+			return;
+		}
+		set_transient(
+			'login_armor_ip_method_misconfigured',
+			array(
+				'reason' => $reason,
+				'time'   => time(),
+			),
+			DAY_IN_SECONDS
+		);
+	}
+
+	/**
+	 * The pending identity warning: '' when none. A bare timestamp, as 2.10.0
+	 * and earlier wrote it, is the declared-proxy case.
+	 *
+	 * @since 2.11.0
+	 */
+	public static function ip_identity_reason(): string {
+		$flag = get_transient( 'login_armor_ip_method_misconfigured' );
+		if ( false === $flag ) {
+			return '';
+		}
+		$reason = is_array( $flag ) ? (string) ( $flag['reason'] ?? '' ) : '';
+		return in_array( $reason, array( 'local_proxy', 'local_peer' ), true ) ? $reason : 'declared_proxy';
 	}
 
 	/**
@@ -2521,9 +2695,7 @@ class LoginArmor {
 	 */
 	private static function cache_unreliable_proxy_identity(): string {
 		self::$client_ip_cache = self::UNKNOWN_CLIENT_IP;
-		if ( false === get_transient( 'login_armor_ip_method_misconfigured' ) ) {
-			set_transient( 'login_armor_ip_method_misconfigured', time(), DAY_IN_SECONDS );
-		}
+		self::flag_ip_identity( 'declared_proxy' );
 		return self::$client_ip_cache;
 	}
 

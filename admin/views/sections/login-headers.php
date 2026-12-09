@@ -196,6 +196,9 @@ $la_headers_preview = \LoginArmor\LoginHeaders::build_headers();
 					<p class="la-field__desc">
 						<?php esc_html_e( 'Also emit the non-CSP security headers (X-Content-Type-Options, Referrer-Policy, Permissions-Policy, X-Frame-Options: SAMEORIGIN, and HSTS if configured) on every front-end page, not just the login. The Content-Security-Policy is intentionally NOT applied site-wide, because a strict CSP commonly breaks themes and page builders.', 'login-armor' ); ?>
 					</p>
+					<p class="la-field__desc">
+						<?php esc_html_e( 'A header another plugin has already sent is kept, never replaced. A header added by your server configuration (nginx add_header, Apache Header) is invisible to WordPress: if your server already sends these headers, leave this off.', 'login-armor' ); ?>
+					</p>
 					<div class="la-toggle-row">
 						<label class="la-toggle">
 							<input type="checkbox" name="login_headers_sitewide" value="1" <?php checked( ! empty( $la_login_headers_sitewide ) ); ?> aria-labelledby="la-lbl-headers-sitewide" />

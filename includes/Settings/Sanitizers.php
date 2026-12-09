@@ -173,6 +173,35 @@ final class Sanitizers {
 	}
 
 	/**
+	 * The login safelist (2.11.0): addresses or ranges. Junk is dropped like
+	 * ip_list() does; a range too wide refuses the file, because it would
+	 * switch brute-force protection off for a whole network.
+	 *
+	 * @return string[]|\WP_Error
+	 */
+	public static function safelist( mixed $value ): array|\WP_Error {
+		$list = self::string_list( $value );
+		if ( is_wp_error( $list ) ) {
+			return $list;
+		}
+		$out = array();
+		foreach ( $list as $entry ) {
+			$parsed = \LoginArmor\Support\IpRange::parse( $entry, \LoginArmor\LimitLogin::SAFELIST_MIN_V4, \LoginArmor\LimitLogin::SAFELIST_MIN_V6 );
+			if ( is_wp_error( $parsed ) ) {
+				if ( 'too_wide' === $parsed->get_error_code() ) {
+					/* translators: %s: the range as typed. */
+					return self::error( sprintf( __( '%s is too wide for the IP safelist', 'login-armor' ), $entry ) );
+				}
+				continue;
+			}
+			if ( ! in_array( $parsed, $out, true ) ) {
+				$out[] = $parsed;
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * List of valid IPs or CIDR ranges (the trusted-proxies grammar).
 	 *
 	 * @return string[]|\WP_Error

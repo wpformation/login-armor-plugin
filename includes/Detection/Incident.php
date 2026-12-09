@@ -874,6 +874,12 @@ class Incident {
 			$clauses[] = 'severity >= %d';
 			$params[]  = (int) $filters['min_severity'];
 		}
+		// 2.11.0: one address, for unblock --resolve-incidents. Never set by the
+		// screen's filters, which sanitize_filters() builds without it.
+		if ( isset( $filters['ip'] ) && is_string( $filters['ip'] ) && false !== filter_var( $filters['ip'], FILTER_VALIDATE_IP ) ) {
+			$clauses[] = 'ip = %s';
+			$params[]  = $filters['ip'];
+		}
 		if ( ! empty( $filters['period'] ) ) {
 			$hours = 0;
 			if ( '24h' === $filters['period'] ) {
@@ -920,7 +926,7 @@ class Incident {
 		 *
 		 * The window is per-pattern, because the Classifier does not use one:
 		 * post_compromise counts failures over WINDOW_MINUTES_COMPROMISE and
-		 * distributed counts IPs over WINDOW_MINUTES_LONG. Pinning every
+		 * distributed counts IPs over 30 minutes or a full day. Pinning every
 		 * timeline to WINDOW_MINUTES_SHORT reintroduced the exact bug this
 		 * comment describes on those two patterns: a user-reported incident
 		 * announced "success after numerous failures" while showing a single
@@ -933,7 +939,11 @@ class Incident {
 					$lookback = (int) \LoginArmor\Detection\Classifier::WINDOW_MINUTES_COMPROMISE;
 					break;
 				case self::PATTERN_DISTRIBUTED:
-					$lookback = (int) \LoginArmor\Detection\Classifier::WINDOW_MINUTES_LONG;
+					// The stored IP count is a high-water mark across both windows.
+					// Below the daily threshold only the 30-minute rule could match.
+					$lookback = $inc->unique_ips >= Classifier::THRESHOLD_DISTRIBUTED_DAY
+						? Classifier::WINDOW_MINUTES_DAY
+						: Classifier::WINDOW_MINUTES_LONG;
 					break;
 				default:
 					$lookback = (int) \LoginArmor\Detection\Classifier::WINDOW_MINUTES_SHORT;

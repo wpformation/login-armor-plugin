@@ -221,7 +221,8 @@ $la_hard_active   = 0;
 $la_hard_counted  = 0;
 // 2.9.0: in headless mode the two guarded toggles are not choices the
 // administrator can make, so they leave the count, as they leave the score.
-$la_hard_excluded = ( class_exists( '\LoginArmor\Headless' ) && \LoginArmor\Headless::is_enabled() ) ? \LoginArmor\Headless::GUARDED_TOGGLES : array();
+// 2.11.0: and on nginx or IIS, the toggles that only write .htaccess.
+$la_hard_excluded = class_exists( '\LoginArmor\SecurityScore' ) ? \LoginArmor\SecurityScore::hardening_excluded_keys() : array();
 foreach ( $la_hard_toggles as $la_t ) {
 	if ( in_array( $la_t['key'], $la_hard_excluded, true ) ) {
 		continue;
@@ -265,6 +266,8 @@ $la_app_watch_on   = class_exists( '\LoginArmor\AppPasswords\Usage', false ) && 
 // The note says the family blocks, so it only shows when the firewall really blocks (effective mode, safe mode included).
 $la_fw_ua_on       = class_exists( '\LoginArmor\Firewall\Firewall' ) && \LoginArmor\Firewall\Firewall::is_enabled() && 'enforce' === \LoginArmor\Firewall\Firewall::effective_mode() && ! empty( \LoginArmor\Firewall\Firewall::get_settings()['user_agent'] );
 $la_author_enum_on = ! empty( $la_hard_settings['prevent_author_enum'] );
+// 2.11.0: what obfuscated author slugs change in the REST answers a front end reads.
+$la_author_slugs_on = ! empty( $la_hard_settings['obfuscate_author_slugs'] );
 
 // Request Firewall section state.
 $la_fw_class    = class_exists( '\LoginArmor\Firewall\Firewall' );

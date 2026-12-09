@@ -967,10 +967,13 @@ final class Digest {
 
 		switch ( $channel ) {
 			case 'slack':
-				$payload = array( 'text' => $text );
+				$payload = array( 'text' => Dispatcher::escape_slack_text( $text ) );
 				break;
 			case 'discord':
-				$payload = array( 'content' => self::truncate_utf16( $text, self::DISCORD_MAX_UNITS ) );
+				$payload = array(
+					'content'          => self::truncate_utf16( Dispatcher::escape_discord_markdown( $text ), self::DISCORD_MAX_UNITS ),
+					'allowed_mentions' => array( 'parse' => array() ),
+				);
 				break;
 			case 'generic':
 				$payload = array(

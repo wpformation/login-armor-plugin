@@ -11,6 +11,7 @@
 namespace LoginArmor\Notifications\Channels;
 
 use LoginArmor\Notifications\ChannelInterface;
+use LoginArmor\Notifications\Dispatcher;
 
 // Exit if accessed directly.
 if ( ! defined( 'ABSPATH' ) ) {
@@ -67,7 +68,7 @@ class SlackChannel implements ChannelInterface {
 			],
 			[
 				'title' => 'Target',
-				'value' => ( $event['target_username'] ?? '' ) !== '' ? $event['target_username'] : '-',
+				'value' => ( $event['target_username'] ?? '' ) !== '' ? Dispatcher::escape_slack_text( (string) $event['target_username'] ) : '-',
 				'short' => true,
 			],
 		];

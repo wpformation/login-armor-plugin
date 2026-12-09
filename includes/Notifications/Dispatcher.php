@@ -2,10 +2,8 @@
 /**
  * Notification dispatcher.
  *
- * Subscribes to the four events an operator needs to hear about (a detected
- * incident, a repeated lockout, an administrator account appearing, a settings
- * import), applies the severity threshold and the hourly quotas, then hands the
- * event to the configured channel.
+ * Subscribes to security events, applies the severity threshold and hourly
+ * quotas, then hands each eligible event to the configured channel.
  *
  * @package LoginArmor
  * @since   2.0.0
@@ -24,6 +22,43 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Orchestrates notification delivery to the configured channel.
  */
 class Dispatcher {
+
+	/**
+	 * Escape untrusted text for Discord's Markdown renderer.
+	 *
+	 * Bare URLs are left as they are: a backslash inside one would break the
+	 * link (the digest ends with the admin URL, whose path may hold an
+	 * underscore), and Discord links a bare URL whatever is done around it.
+	 * What matters is that the brackets and parentheses around it are
+	 * escaped, so no masked link can hide its target behind a chosen label.
+	 */
+	public static function escape_discord_markdown( string $value ): string {
+		$parts = preg_split( '~(https?://\S+)~i', $value, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( ! is_array( $parts ) ) {
+			return '';
+		}
+		$out = '';
+		foreach ( $parts as $index => $part ) {
+			$out .= 1 === $index % 2 ? $part : str_replace(
+				array( '\\', '*', '_', '~', '|', '>', '[', ']', '(', ')', '#', chr( 96 ) ),
+				array( '\\\\', '\\*', '\\_', '\\~', '\\|', '\\>', '\\[', '\\]', '\\(', '\\)', '\\#', '\\' . chr( 96 ) ),
+				$part
+			);
+		}
+		return $out;
+	}
+
+	/** Escape the three characters Slack treats as entity markup. */
+	public static function escape_slack_text( string $value ): string {
+		return strtr(
+			$value,
+			array(
+				'&' => '&amp;',
+				'<' => '&lt;',
+				'>' => '&gt;',
+			)
+		);
+	}
 
 	/**
 	 * Severity integer-to-label mapping.
@@ -74,6 +109,7 @@ class Dispatcher {
 		add_action( 'login_armor_admin_account_alert', [ $this, 'dispatch_admin_account' ], 10, 2 );
 		add_action( 'login_armor_settings_imported', [ $this, 'dispatch_settings_imported' ], 10, 2 );
 		add_action( 'login_armor_app_password_new_network', [ $this, 'dispatch_app_password_network' ], 10, 3 );
+		add_action( 'login_armor_2fa_totp_decrypt_failed', [ $this, 'dispatch_totp_decrypt_failed' ] );
 		add_action( 'login_armor_cleanup_rate_key', [ self::class, 'cleanup_rate_key' ] );
 	}
 
@@ -244,13 +280,70 @@ class Dispatcher {
 	}
 
 	/**
+	 * Notify the administrator when a sign-in detects an unreadable TOTP secret.
+	 *
+	 * @since 2.11.0
+	 * @param mixed $user_id ID of the affected account.
+	 */
+	public function dispatch_totp_decrypt_failed( $user_id = 0 ): void {
+		if ( ! is_scalar( $user_id ) || (int) $user_id < 1 ) {
+			return;
+		}
+		$user_id = (int) $user_id;
+		$this->deliver(
+			$this->build_event(
+				[
+					'event'           => '2fa_totp_decrypt_failed',
+					'pattern'         => '2fa_totp_decrypt_failed',
+					'title'           => __( 'The stored authenticator app secret could not be decrypted.', 'login-armor' ),
+					'severity'        => 3,
+					/* translators: %d: WordPress user ID. */
+					'target_username' => sprintf( __( 'User #%d', 'login-armor' ), $user_id ),
+					'events_count'    => 1,
+					'admin_url'       => admin_url( 'admin.php?page=login-armor&tab=activity' ),
+				]
+			),
+			false,
+			static fn() => self::reserve_totp_alert( $user_id )
+		);
+	}
+
+	/**
+	 * Reserve one notification per account across all sites sharing its secret.
+	 *
+	 * @since 2.11.0
+	 */
+	private static function reserve_totp_alert( int $user_id ): bool {
+		global $wpdb;
+
+		// The unique index also serializes simultaneous requests from different sites.
+		$table = $wpdb->base_prefix . 'options';
+		$key   = 'login_armor_totp_alert_' . $user_id;
+		$now   = time();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic reservation, independent of the object cache.
+		$inserted = $wpdb->query( $wpdb->prepare(
+			"INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+			$table, $key, (string) $now
+		) );
+		if ( 0 !== $inserted ) {
+			return 1 === $inserted;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Only one request can renew an expired reservation.
+		return 1 === $wpdb->query( $wpdb->prepare(
+			'UPDATE %i SET option_value = %s WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d',
+			$table, (string) $now, $key, $now - DAY_IN_SECONDS
+		) );
+	}
+
+	/**
 	 * Apply the gates, then hand the event to the configured channel.
 	 *
 	 * @param array<string,mixed> $event              Normalized event payload.
 	 * @param bool                $skip_email_channel True when the event already
 	 *                                                has a direct e-mail of its own.
+	 * @param callable|null       $reserve            Optional per-event quota, checked before the shared hourly quota.
 	 */
-	private function deliver( array $event, bool $skip_email_channel = false ): void {
+	private function deliver( array $event, bool $skip_email_channel = false, ?callable $reserve = null ): void {
 		$channel_key  = (string) get_option( 'login_armor_notif_channel', 'disabled' );
 		$webhook_url  = (string) get_option( 'login_armor_notif_webhook_url', '' );
 		$min_severity = (int) get_option( 'login_armor_notif_min_severity', 2 );
@@ -271,6 +364,9 @@ class Dispatcher {
 
 		$severity = (int) ( $event['severity'] ?? 1 );
 		if ( $severity < $min_severity ) {
+			return;
+		}
+		if ( null !== $reserve && ! $reserve() ) {
 			return;
 		}
 

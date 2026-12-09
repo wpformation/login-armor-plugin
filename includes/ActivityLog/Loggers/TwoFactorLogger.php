@@ -35,6 +35,7 @@ class TwoFactorLogger extends ActivityLogger {
 		add_action( 'login_armor_2fa_user_disabled', [ $this, 'on_disabled' ] );
 		add_action( 'login_armor_2fa_verified', [ $this, 'on_verified' ], 10, 2 );
 		add_action( 'login_armor_2fa_failed', [ $this, 'on_failed' ], 10, 3 );
+		add_action( 'login_armor_2fa_totp_decrypt_failed', [ $this, 'on_totp_decrypt_failed' ] );
 		add_action( 'login_armor_2fa_backup_used', [ $this, 'on_backup_used' ], 10, 2 );
 		add_action( 'login_armor_2fa_device_trusted', [ $this, 'on_device_trusted' ], 10, 2 );
 		add_action( 'login_armor_2fa_device_revoked', [ $this, 'on_device_revoked' ], 10, 3 );
@@ -141,6 +142,26 @@ class TwoFactorLogger extends ActivityLogger {
 			sprintf( '2FA verification failed (attempt %d).', $failures ),
 			$user_id
 		);
+	}
+
+	/**
+	 * Attribute an unreadable authenticator secret to the account being verified.
+	 *
+	 * @since 2.11.0
+	 * @param int $user_id WordPress user ID.
+	 */
+	public function on_totp_decrypt_failed( int $user_id ): void {
+		$user = get_userdata( $user_id );
+		if ( $user ) {
+			$this->log(
+				'2fa_totp_decrypt_failed',
+				'user',
+				$user_id,
+				$user->user_login,
+				__( 'The stored authenticator app secret could not be decrypted.', 'login-armor' ),
+				$user_id
+			);
+		}
 	}
 
 	/**

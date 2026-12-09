@@ -12,6 +12,41 @@ defined( 'ABSPATH' ) || exit;
 final class SecurityScore {
 
 	/**
+	 * Points each scored module adds to compute() when it is active.
+	 *
+	 * The ONE copy of the weights. Core + account-security modules (84
+	 * points) + Request Firewall (6, special-cased in compute()) = 90, plus
+	 * 10 prorated hardening = 100 max. v2.4.0 folds the Request Firewall
+	 * into the scored surface (Fabrice's call), trimming 6 points from the
+	 * larger weights to make room. GeoIP / Notifications / AI stay UNSCORED:
+	 * they are observability and block nothing. Breakdown:
+	 *   16+11+11+9+7+8+7 (7 core) + 9+6 (2 account) = 84, + firewall 6 = 90.
+	 *
+	 * Issue #16: next_action() and the dashboard widget each kept a copy,
+	 * and the widget's was still the one from before the 2.4.0 rebalance:
+	 * it promised "+20 points" for 2FA when the score rose by 16.
+	 *
+	 * @since 2.11.0
+	 */
+	public const MODULE_WEIGHTS = array(
+		'login_armor_2fa_enabled'           => 16,
+		'login_armor_hide_enabled'          => 11,
+		'login_armor_limit_enabled'         => 11,
+		'login_armor_detection_enabled'     => 9,
+		'login_armor_activity_enabled'      => 7,
+		'login_armor_login_headers_enabled' => 8,
+		'login_armor_breach_check_enabled'  => 7,
+		'login_armor_password_policy'       => 9,
+		'login_armor_session'               => 6,
+	);
+
+	/** Request Firewall points in monitor mode (logs, blocks nothing). */
+	public const FIREWALL_POINTS_MONITOR = 3;
+
+	/** Request Firewall points in enforce mode. */
+	public const FIREWALL_POINTS_ENFORCE = 6;
+
+	/**
 	 * Canonical enabled-state for every scored core module.
 	 *
 	 * Single source of truth so the score can never disagree with the
@@ -68,25 +103,9 @@ final class SecurityScore {
 	public static function compute(): int {
 		$score = 0;
 
-		// Core + account-security modules (84 points) + Request Firewall (6) = 90,
-		// plus 10 prorated hardening = 100 max. v2.4.0 folds the Request Firewall
-		// into the scored surface (Fabrice's call), trimming 6 points from the
-		// larger weights to make room. GeoIP / Notifications / AI stay UNSCORED:
-		// they are observability and block nothing. Breakdown:
-		//   16+11+11+9+7+8+7 (7 core) + 9+6 (2 account) = 84, + firewall 6 = 90.
-		$weights = array(
-			'login_armor_2fa_enabled'            => 16,
-			'login_armor_hide_enabled'           => 11,
-			'login_armor_limit_enabled'          => 11,
-			'login_armor_detection_enabled'      => 9,
-			'login_armor_activity_enabled'       => 7,
-			'login_armor_login_headers_enabled'  => 8,
-			'login_armor_breach_check_enabled'   => 7,
-			'login_armor_password_policy'        => 9,
-			'login_armor_session'                => 6,
-		);
+		// Weights and their breakdown: MODULE_WEIGHTS.
 		$states = self::module_states();
-		foreach ( $weights as $option => $points ) {
+		foreach ( self::MODULE_WEIGHTS as $option => $points ) {
 			if ( ! empty( $states[ $option ] ) ) {
 				$score += $points;
 			}
@@ -95,12 +114,12 @@ final class SecurityScore {
 		// Request Firewall (6 points), special-cased: monitor mode logs without
 		// blocking, so it earns HALF; enforce mode blocks, so it earns full.
 		if ( class_exists( '\LoginArmor\Firewall\Firewall' ) && \LoginArmor\Firewall\Firewall::is_enabled() ) {
-			$score += ( 'enforce' === \LoginArmor\Firewall\Firewall::get_mode() ) ? 6 : 3;
+			$score += ( 'enforce' === \LoginArmor\Firewall\Firewall::effective_mode() ) ? self::FIREWALL_POINTS_ENFORCE : self::FIREWALL_POINTS_MONITOR;
 		}
 
 		// Hardening toggles contribute a prorated 10 points.
 		$settings = class_exists( '\LoginArmor\Hardening' )
-			? \LoginArmor\Hardening::get_settings()
+			? \LoginArmor\Hardening::scored_settings()
 			: array();
 		$toggles  = class_exists( '\LoginArmor\Hardening' )
 			? \LoginArmor\Hardening::get_toggles()
@@ -118,9 +137,15 @@ final class SecurityScore {
 	 * @return string[]
 	 */
 	public static function hardening_excluded_keys(): array {
-		return ( class_exists( '\LoginArmor\Headless' ) && \LoginArmor\Headless::is_enabled() )
+		$excluded = ( class_exists( '\LoginArmor\Headless' ) && \LoginArmor\Headless::is_enabled() )
 			? \LoginArmor\Headless::GUARDED_TOGGLES
 			: array();
+		// 2.11.0: the .htaccess toggles do nothing on nginx or IIS, so they
+		// are not a choice that protects anything there either.
+		if ( class_exists( '\LoginArmor\Support\ServerSoftware' ) ) {
+			$excluded = array_merge( $excluded, \LoginArmor\Support\ServerSoftware::inert_toggles() );
+		}
+		return $excluded;
 	}
 
 	/**
@@ -148,6 +173,62 @@ final class SecurityScore {
 	}
 
 	/**
+	 * The "quick win" of the dashboard widget: the first scored module that
+	 * is off, in the widget's order, with the points enabling it adds.
+	 *
+	 * Issue #16: the widget kept its own copy of the weights from before the
+	 * 2.4.0 rebalance (2FA +20 for a real +16), and read a bare get_option()
+	 * with a false default, the predicate module_states() was written to
+	 * retire. Both now come from here, and the test recomputes the score.
+	 *
+	 * A gap whose advice this user dismissed on the Overview is not offered
+	 * again; it is still a gap, so 'dismissed' tells the widget not to say
+	 * "All defenses active" while one is left.
+	 *
+	 * @since 2.11.0
+	 *
+	 * @param string[] $skipped_advice Advice keys this user dismissed.
+	 * @return array{gap: ?array{opt:string,name:string,anchor:string,points:int}, dismissed: bool}
+	 */
+	public static function dashboard_gap( array $skipped_advice ): array {
+		$candidates = array(
+			array( 'opt' => 'login_armor_2fa_enabled',           'name' => __( '2FA', 'login-armor' ),           'anchor' => 'two-factor', 'advice' => '2fa' ),
+			array( 'opt' => 'login_armor_hide_enabled',          'name' => __( 'Hide Login', 'login-armor' ),    'anchor' => 'hide-login', 'advice' => 'hide-login' ),
+			array( 'opt' => 'login_armor_limit_enabled',         'name' => __( 'Brute Force', 'login-armor' ),   'anchor' => 'limit-login' ),
+			array( 'opt' => 'login_armor_login_headers_enabled', 'name' => __( 'Login Headers', 'login-armor' ), 'anchor' => 'login-headers' ),
+			array( 'opt' => 'login_armor_detection_enabled',     'name' => __( 'Detection', 'login-armor' ),     'anchor' => 'detection-logs' ),
+			array( 'opt' => 'login_armor_activity_enabled',      'name' => __( 'Activity Log', 'login-armor' ),  'anchor' => 'activity-log' ),
+			array( 'opt' => 'login_armor_breach_check_enabled',  'name' => __( 'Breach Check', 'login-armor' ),  'anchor' => 'breach-check', 'advice' => 'breach-check' ),
+		);
+
+		$states    = self::module_states();
+		$dismissed = false;
+		foreach ( $candidates as $c ) {
+			$off = empty( $states[ $c['opt'] ] );
+			if ( isset( $c['advice'] ) && in_array( $c['advice'], $skipped_advice, true ) ) {
+				$dismissed = $dismissed || $off;
+				continue;
+			}
+			if ( $off ) {
+				return array(
+					'gap'       => array(
+						'opt'    => $c['opt'],
+						'name'   => $c['name'],
+						'anchor' => $c['anchor'],
+						'points' => self::MODULE_WEIGHTS[ $c['opt'] ],
+					),
+					'dismissed' => $dismissed,
+				);
+			}
+		}
+
+		return array(
+			'gap'       => null,
+			'dismissed' => $dismissed,
+		);
+	}
+
+	/**
 	 * Suggest the next-best action for the score copy + CTA.
 	 *
 	 * @return array{title:string, body:string, cta_url:string, cta_label:string}
@@ -162,20 +243,20 @@ final class SecurityScore {
 		);
 
 		// Map of module → (name, option-name, points-it-adds, anchor).
-		// 'points' MUST mirror the $weights used in compute() (firewall = monitor
-		// gain), otherwise the "would raise your score to X" copy promises a number
-		// the real recompute won't reach. v2.4.0 rebalance: 2FA 16, Hide 11,
-		// Breach 7 (were 18/12/8 before the firewall was folded in).
+		// 'points' are read from MODULE_WEIGHTS (firewall = monitor gain), so
+		// the "would raise your score to X" copy can never promise a number
+		// the real recompute won't reach.
+		$w       = self::MODULE_WEIGHTS;
 		$modules = array(
-			array( 'name' => __( '2FA', 'login-armor' ),             'opt' => 'login_armor_2fa_enabled',          'points' => 16, 'anchor' => '#two-factor' ),
-			array( 'name' => __( 'Hide Login', 'login-armor' ),      'opt' => 'login_armor_hide_enabled',         'points' => 11, 'anchor' => '#hide-login' ),
-			array( 'name' => __( 'Password Policy', 'login-armor' ), 'opt' => 'login_armor_password_policy',      'points' => 9,  'anchor' => '#password-policy' ),
-			array( 'name' => __( 'Breach Check', 'login-armor' ),    'opt' => 'login_armor_breach_check_enabled',  'points' => 7,  'anchor' => '#breach-check' ),
-			array( 'name' => __( 'Login Headers', 'login-armor' ),   'opt' => 'login_armor_login_headers_enabled', 'points' => 8,  'anchor' => '#login-headers' ),
-			array( 'name' => __( 'Session Management', 'login-armor' ), 'opt' => 'login_armor_session',           'points' => 6,  'anchor' => '#session' ),
+			array( 'name' => __( '2FA', 'login-armor' ),             'opt' => 'login_armor_2fa_enabled',          'points' => $w['login_armor_2fa_enabled'],           'anchor' => '#two-factor' ),
+			array( 'name' => __( 'Hide Login', 'login-armor' ),      'opt' => 'login_armor_hide_enabled',         'points' => $w['login_armor_hide_enabled'],          'anchor' => '#hide-login' ),
+			array( 'name' => __( 'Password Policy', 'login-armor' ), 'opt' => 'login_armor_password_policy',      'points' => $w['login_armor_password_policy'],       'anchor' => '#password-policy' ),
+			array( 'name' => __( 'Breach Check', 'login-armor' ),    'opt' => 'login_armor_breach_check_enabled',  'points' => $w['login_armor_breach_check_enabled'],  'anchor' => '#breach-check' ),
+			array( 'name' => __( 'Login Headers', 'login-armor' ),   'opt' => 'login_armor_login_headers_enabled', 'points' => $w['login_armor_login_headers_enabled'], 'anchor' => '#login-headers' ),
+			array( 'name' => __( 'Session Management', 'login-armor' ), 'opt' => 'login_armor_session',           'points' => $w['login_armor_session'],               'anchor' => '#session' ),
 			// Firewall is opt-in and starts in monitor mode (+3), so it is offered
 			// last: only once the core protections are already on.
-			array( 'name' => __( 'Request Firewall', 'login-armor' ), 'opt' => 'login_armor_firewall',          'points' => 3,  'anchor' => '#firewall' ),
+			array( 'name' => __( 'Request Firewall', 'login-armor' ), 'opt' => 'login_armor_firewall',          'points' => self::FIREWALL_POINTS_MONITOR, 'anchor' => '#firewall' ),
 		);
 
 		// Shared source of truth: same predicates as compute() and the UI pills.

@@ -208,23 +208,15 @@ $la_modules = array(
  * 5: Next-step CTA (gap vs all-active variants).
  * ----------------------------------------------------------------- */
 
-$la_gap_candidates = array(
-	array( 'opt' => 'login_armor_2fa_enabled',           'name' => __( '2FA', 'login-armor' ),           'points' => 20, 'anchor' => 'two-factor' ),
-	array( 'opt' => 'login_armor_hide_enabled',          'name' => __( 'Hide Login', 'login-armor' ),    'points' => 15, 'anchor' => 'hide-login' ),
-	array( 'opt' => 'login_armor_limit_enabled',         'name' => __( 'Brute Force', 'login-armor' ),   'points' => 15, 'anchor' => 'limit-login' ),
-	array( 'opt' => 'login_armor_login_headers_enabled', 'name' => __( 'Login Headers', 'login-armor' ), 'points' => 10, 'anchor' => 'login-headers' ),
-	array( 'opt' => 'login_armor_detection_enabled',     'name' => __( 'Detection', 'login-armor' ),     'points' => 10, 'anchor' => 'detection-logs' ),
-	array( 'opt' => 'login_armor_activity_enabled',      'name' => __( 'Activity Log', 'login-armor' ),  'points' => 10, 'anchor' => 'activity-log' ),
-	array( 'opt' => 'login_armor_breach_check_enabled',  'name' => __( 'Breach Check', 'login-armor' ),  'points' => 10, 'anchor' => 'breach-check' ),
-);
-
-$la_top_gap = null;
-foreach ( $la_gap_candidates as $la_c ) {
-	if ( ! get_option( $la_c['opt'] ) ) {
-		$la_top_gap = $la_c;
-		break;
-	}
-}
+// Issue #16: the module, its points and whether it is on all come from
+// SecurityScore, the score the "+N points" promise is about.
+// 2.11.0: a gap whose advice this user dismissed on the Overview is not
+// offered again here. It is still a gap: "All defenses active" stays
+// unsaid while one is left ($la_gap_dismissed).
+$la_skipped_advice = (array) get_user_meta( get_current_user_id(), 'login_armor_skipped_advice', true );
+$la_gap            = \LoginArmor\SecurityScore::dashboard_gap( $la_skipped_advice );
+$la_top_gap        = $la_gap['gap'];
+$la_gap_dismissed  = $la_gap['dismissed'];
 
 /* -----------------------------------------------------------------
  * 6: Icon paths (inline Lucide SVG, fallback to the Icons helper).
@@ -402,7 +394,7 @@ $la_root_url   = add_query_arg( array( 'page' => 'login-armor' ), admin_url( 'ad
 			</div>
 			<a class="la-widget__cta-btn" href="<?php echo esc_url( $la_settings_url . '#' . $la_top_gap['anchor'] ); ?>"><?php esc_html_e( 'Set up', 'login-armor' ); ?></a>
 		</div>
-	<?php else : ?>
+	<?php elseif ( ! $la_gap_dismissed ) : ?>
 		<div class="la-widget__cta la-widget__cta--success">
 			<span class="la-widget__cta-icon" aria-hidden="true">
 				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">

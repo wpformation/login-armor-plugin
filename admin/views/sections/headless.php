@@ -13,6 +13,7 @@
  * @var bool $la_app_watch_on   Whether application-password monitoring is on.
  * @var bool $la_fw_ua_on       Whether the firewall user-agent family is on.
  * @var bool $la_author_enum_on Whether "Prevent author enumeration" is on.
+ * @var bool $la_author_slugs_on Whether "Obfuscate author slugs" is on (2.11.0).
  */
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
@@ -87,6 +88,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<?php if ( $la_author_enum_on ) : ?>
 				<p>
 					<?php esc_html_e( '"Prevent author enumeration" is on: an anonymous front end no longer receives author names through _embed, because /wp/v2/users is closed to it.', 'login-armor' ); ?>
+				</p>
+			<?php endif; ?>
+			<?php if ( ! empty( $la_author_slugs_on ) ) : ?>
+				<p>
+					<?php esc_html_e( '"Obfuscate author slugs" is on: author URLs change in anonymous REST responses (yoast_head_json, _embed=author), and so does the structured data of your front end at its next rebuild.', 'login-armor' ); ?>
 				</p>
 			<?php endif; ?>
 		</div>

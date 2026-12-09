@@ -104,7 +104,7 @@ final class Firewall {
 
 		// Earliest hook where current_user_can() is reliable (auth cookie is
 		// resolved) yet WordPress is loaded enough that wp_die()/status_header()
-		// work. Mirrors Hardening::block_author_query() (init, priority 1).
+		// work. Mirrors Hardening::block_xmlrpc_request() (init, priority 1).
 		add_action( 'init', array( $this, 'inspect_request' ), 0 );
 	}
 
@@ -719,47 +719,11 @@ final class Firewall {
 	}
 
 	/**
-	 * Match an IP against a single allowlist entry (exact IP or CIDR). Handles
-	 * both IPv4 and IPv6 by masking the packed byte representation.
+	 * Match an IP against a single allowlist entry (exact IP or CIDR).
+	 * 2.11.0: shared with the login safelist, Support\IpRange::matches().
 	 */
 	private static function ip_matches( string $ip, string $entry ): bool {
-		if ( '' === $entry ) {
-			return false;
-		}
-		if ( false === strpos( $entry, '/' ) ) {
-			return $ip === $entry;
-		}
-
-		list( $subnet, $bits ) = array_pad( explode( '/', $entry, 2 ), 2, '' );
-		$bits = (int) $bits;
-
-		$ip_packed     = @inet_pton( $ip );     // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input is already handled by the false check below.
-		$subnet_packed = @inet_pton( $subnet ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- same rationale.
-		if ( false === $ip_packed || false === $subnet_packed ) {
-			return false;
-		}
-		$len = strlen( $ip_packed );
-		if ( $len !== strlen( $subnet_packed ) ) {
-			return false; // Different address family.
-		}
-		$max_bits = $len * 8;
-		if ( $bits < 0 || $bits > $max_bits ) {
-			return false;
-		}
-
-		$whole_bytes = intdiv( $bits, 8 );
-		$rem_bits    = $bits % 8;
-
-		// Binary-safe comparison: packed IPs contain null bytes, so strncmp()
-		// (which stops at the first \0) would give false matches: use substr.
-		if ( $whole_bytes > 0 && substr( $ip_packed, 0, $whole_bytes ) !== substr( $subnet_packed, 0, $whole_bytes ) ) {
-			return false;
-		}
-		if ( 0 === $rem_bits ) {
-			return true;
-		}
-		$mask = 0xff << ( 8 - $rem_bits ) & 0xff;
-		return ( ord( $ip_packed[ $whole_bytes ] ) & $mask ) === ( ord( $subnet_packed[ $whole_bytes ] ) & $mask );
+		return \LoginArmor\Support\IpRange::matches( $ip, $entry );
 	}
 
 	/**
@@ -829,21 +793,8 @@ final class Firewall {
 	 * @return string apache|nginx|litespeed|iis|unknown
 	 */
 	public static function detect_server(): string {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- read-only feature-detection of the server banner.
-		$sw = isset( $_SERVER['SERVER_SOFTWARE'] ) ? strtolower( (string) $_SERVER['SERVER_SOFTWARE'] ) : '';
-		if ( false !== strpos( $sw, 'litespeed' ) ) {
-			return 'litespeed';
-		}
-		if ( false !== strpos( $sw, 'nginx' ) ) {
-			return 'nginx';
-		}
-		if ( false !== strpos( $sw, 'apache' ) ) {
-			return 'apache';
-		}
-		if ( false !== strpos( $sw, 'microsoft-iis' ) || false !== strpos( $sw, 'iis' ) ) {
-			return 'iis';
-		}
-		return 'unknown';
+		// 2.11.0: one detection, shared with the hardening score.
+		return \LoginArmor\Support\ServerSoftware::detect();
 	}
 
 	/**
