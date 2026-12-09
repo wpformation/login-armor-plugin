@@ -1100,8 +1100,8 @@ msgid "Choose a settings file first."
 msgstr ""
 
 #: admin/class-admin.php:812
-#: admin/class-admin.php:4578
-#: admin/class-admin.php:4590
+#: admin/class-admin.php:4586
+#: admin/class-admin.php:4598
 msgid "This file is too large to be a Login Armor settings export."
 msgstr ""
 
@@ -1614,136 +1614,136 @@ msgstr ""
 msgid "Report URI must start with https://."
 msgstr ""
 
-#: admin/class-admin.php:3965
+#: admin/class-admin.php:3973
 msgid "Could not load the safe baseline."
 msgstr ""
 
-#: admin/class-admin.php:4001
+#: admin/class-admin.php:4009
 msgid "brute-force protection"
 msgstr ""
 
-#: admin/class-admin.php:4002
+#: admin/class-admin.php:4010
 msgid "firewall"
 msgstr ""
 
-#: admin/class-admin.php:4003
+#: admin/class-admin.php:4011
 msgid "two-factor authentication"
 msgstr ""
 
-#: admin/class-admin.php:4004
+#: admin/class-admin.php:4012
 msgid "login URL hiding"
 msgstr ""
 
-#: admin/class-admin.php:4005
+#: admin/class-admin.php:4013
 msgid "security headers"
 msgstr ""
 
-#: admin/class-admin.php:4006
+#: admin/class-admin.php:4014
 msgid "hardening"
 msgstr ""
 
-#: admin/class-admin.php:4007
+#: admin/class-admin.php:4015
 msgid "login rate-limiting"
 msgstr ""
 
-#: admin/class-admin.php:4032
+#: admin/class-admin.php:4040
 msgid "Login Armor: another security plugin overlaps with this one"
 msgstr ""
 
-#: admin/class-admin.php:4034
+#: admin/class-admin.php:4042
 msgid "Running two plugins for the same protection causes double lockouts, hidden-login clashes and duplicated headers. Enable each protection in only one plugin to avoid locking yourself out."
 msgstr ""
 
-#: admin/class-admin.php:4086
+#: admin/class-admin.php:4094
 msgid "Login Armor: caching plugin detected with Hide Login active"
 msgstr ""
 
 #. translators: %s: comma-separated list of cache plugin names.
-#: admin/class-admin.php:4090
+#: admin/class-admin.php:4098
 msgid "We detected: %s. Exclude your hidden login URL, shown in the Hide Login section further down this page, from the page cache. Exclude these two decoy endpoints as well:"
 msgstr ""
 
-#: admin/class-admin.php:4095
+#: admin/class-admin.php:4103
 msgid "Those two are decoys, and their answer is recomputed on every request: a stored copy freezes it. This is not hypothetical. On a live site with /wp-login.php cached, changing Blocked Access Redirect from the 404 page to a custom URL had no visible effect at all, while /wp-admin/ obeyed the new setting straight away. Login Armor now asks every caching plugin to skip these responses, but a server-level or CDN cache configured outside WordPress never sees that, and a copy stored before this version stays until it is purged."
 msgstr ""
 
-#: admin/class-admin.php:4096
+#: admin/class-admin.php:4104
 msgid "Dismiss this notice once the exclusion is in place: it records that you have configured it. Login Armor cannot read your caching plugin's exclusion list, so this is your confirmation and not a verified result. The notice returns if a different caching plugin is detected later."
 msgstr ""
 
 #. translators: %s: comma-separated list of front-end login plugin names.
-#: admin/class-admin.php:4129
+#: admin/class-admin.php:4137
 msgid "Login Armor: front-end login plugin detected: %s"
 msgstr ""
 
-#: admin/class-admin.php:4133
+#: admin/class-admin.php:4141
 msgid "This plugin handles sign-in on your own pages, not wp-login.php. Login Armor's Two-Factor and Hide Login work on the WordPress login flow and are not compatible with it: a member could be locked out of the front-end login. Keep Two-Factor and Hide Login turned off while this plugin manages your logins. Brute-force protection, hardening, detection and the firewall are unaffected."
 msgstr ""
 
-#: admin/class-admin.php:4186
+#: admin/class-admin.php:4194
 msgid "No caching plugin is active."
 msgstr ""
 
-#: admin/class-admin.php:4203
+#: admin/class-admin.php:4211
 #: includes/TwoFactor/Recovery.php:513
 #: includes/TwoFactor/Recovery.php:559
 msgid "Security check failed."
 msgstr ""
 
-#: admin/class-admin.php:4207
+#: admin/class-admin.php:4215
 msgid "Unauthorized access."
 msgstr ""
 
-#: admin/class-admin.php:4295
-#: admin/class-admin.php:4325
+#: admin/class-admin.php:4303
+#: admin/class-admin.php:4333
 msgid "Unauthorized."
 msgstr ""
 
-#: admin/class-admin.php:4303
+#: admin/class-admin.php:4311
 msgid "Invalid IP address."
 msgstr ""
 
 #. translators: %s: IP address that was unblocked.
-#: admin/class-admin.php:4311
+#: admin/class-admin.php:4319
 msgid "IP %s has been unblocked."
 msgstr ""
 
 #. translators: %d: Number of log entries deleted.
-#: admin/class-admin.php:4339
+#: admin/class-admin.php:4347
 msgid "%d log entries deleted."
 msgstr ""
 
-#: admin/class-admin.php:4418
+#: admin/class-admin.php:4426
 msgid "Webhook URL is not configured, invalid, or points to a private or reserved address."
 msgstr ""
 
-#: admin/class-admin.php:4440
+#: admin/class-admin.php:4448
 msgid "Failed to build test payload."
 msgstr ""
 
-#: admin/class-admin.php:4522
+#: admin/class-admin.php:4530
 msgid "Webhook URL must be a valid HTTPS URL that does not point to a private or reserved address."
 msgstr ""
 
-#: admin/class-admin.php:4608
+#: admin/class-admin.php:4616
 msgid "This file cannot be imported. Fix the errors below and try again; nothing was changed."
 msgstr ""
 
-#: admin/class-admin.php:4615
+#: admin/class-admin.php:4623
 msgid "This file cannot be imported. Nothing was changed."
 msgstr ""
 
-#: admin/class-admin.php:4675
+#: admin/class-admin.php:4683
 #: includes/Notifications/Digest.php:1070
 msgid "off"
 msgstr ""
 
-#: admin/class-admin.php:4675
+#: admin/class-admin.php:4683
 msgid "on"
 msgstr ""
 
-#: admin/class-admin.php:4679
-#: admin/class-admin.php:4688
+#: admin/class-admin.php:4687
+#: admin/class-admin.php:4696
 msgid "(empty)"
 msgstr ""
 
@@ -7578,114 +7578,114 @@ msgstr ""
 msgid "Login Armor could not write to %s, so a rule you switched on is saved but not applied. Check the file permissions and the free space on the volume."
 msgstr ""
 
-#: includes/class-hardening.php:2012
-#: includes/class-hardening.php:2238
+#: includes/class-hardening.php:2014
+#: includes/class-hardening.php:2240
 msgid "REST API access restricted to authenticated users."
 msgstr ""
 
 #. translators: %s: site name.
-#: includes/class-hardening.php:2867
+#: includes/class-hardening.php:2878
 msgid "[%s] New administrator account detected"
 msgstr ""
 
 #. translators: 1: user login, 2: user email.
-#: includes/class-hardening.php:2874
+#: includes/class-hardening.php:2885
 msgid "The account \"%1$s\" (%2$s) was just promoted to the administrator role."
 msgstr ""
 
 #. translators: 1: user login, 2: user email.
-#: includes/class-hardening.php:2881
+#: includes/class-hardening.php:2892
 msgid "A new account \"%1$s\" (%2$s) was just created with the administrator role."
 msgstr ""
 
-#: includes/class-hardening.php:2887
+#: includes/class-hardening.php:2898
 msgid "If this was expected, no action is needed. If not, review the account immediately: unexpected administrator accounts are a common sign of compromise."
 msgstr ""
 
-#: includes/class-hide-login.php:177
+#: includes/class-hide-login.php:204
 msgid "This feature is not enabled."
 msgstr ""
 
-#: includes/class-hide-login.php:178
+#: includes/class-hide-login.php:205
 #: includes/Firewall/Firewall.php:413
 msgid "Forbidden"
 msgstr ""
 
-#: includes/class-hide-login.php:1179
+#: includes/class-hide-login.php:1253
 msgid "Dashboard"
 msgstr ""
 
-#: includes/class-hide-login.php:1217
+#: includes/class-hide-login.php:1291
 msgid "This slug cannot be used. Try Regenerate for a safe random slug."
 msgstr ""
 
-#: includes/class-hide-login.php:1371
+#: includes/class-hide-login.php:1448
 msgid "Method 1: WP-CLI (recommended)"
 msgstr ""
 
-#: includes/class-hide-login.php:1372
+#: includes/class-hide-login.php:1449
 msgid "Run from your server shell. It prints your login URL and changes nothing."
 msgstr ""
 
-#: includes/class-hide-login.php:1376
+#: includes/class-hide-login.php:1453
 msgid "Method 2: Database (phpMyAdmin, Adminer)"
 msgstr ""
 
 #. translators: %s: database table prefix.
-#: includes/class-hide-login.php:1379
+#: includes/class-hide-login.php:1456
 msgid "Run this SQL query to read your slug. Your login URL is your site address followed by /slug/, or by /?slug when your permalinks are set to Plain. Replace %s with your own prefix if different."
 msgstr ""
 
-#: includes/class-hide-login.php:1388
+#: includes/class-hide-login.php:1465
 msgid "Method 3: FTP last resort"
 msgstr ""
 
-#: includes/class-hide-login.php:1389
+#: includes/class-hide-login.php:1466
 msgid "Rename the plugin folder via FTP. WordPress auto-deactivates on the next admin load."
 msgstr ""
 
-#: includes/class-hide-login.php:1393
+#: includes/class-hide-login.php:1470
 msgid "Method 4: Safe mode"
 msgstr ""
 
-#: includes/class-hide-login.php:1394
+#: includes/class-hide-login.php:1471
 msgid "Add this line to wp-config.php. wp-login.php answers again, two-factor is not required, the firewall and the bot challenge only log. Your settings are untouched: delete the line once you are back in."
 msgstr ""
 
-#: includes/class-hide-login.php:1412
+#: includes/class-hide-login.php:1489
 msgid "[%s] LoginArmor: your login URL was regenerated"
 msgstr ""
 
-#: includes/class-hide-login.php:1414
+#: includes/class-hide-login.php:1491
 msgid "[%s] LoginArmor: your login URL"
 msgstr ""
 
-#: includes/class-hide-login.php:1418
+#: includes/class-hide-login.php:1495
 msgid "Your LoginArmor login URL was just regenerated."
 msgstr ""
 
-#: includes/class-hide-login.php:1419
+#: includes/class-hide-login.php:1496
 msgid "Here is your current LoginArmor login URL."
 msgstr ""
 
-#: includes/class-hide-login.php:1421
+#: includes/class-hide-login.php:1498
 msgid "Login URL:"
 msgstr ""
 
-#: includes/class-hide-login.php:1424
+#: includes/class-hide-login.php:1501
 msgid "Bookmark this URL now. If you lose it, use one of these recovery methods:"
 msgstr ""
 
-#: includes/class-hide-login.php:1434
+#: includes/class-hide-login.php:1511
 msgid "-- LoginArmor"
 msgstr ""
 
 #. translators: 1: plugin name, 2: same plugin name.
-#: includes/class-hide-login.php:1516
+#: includes/class-hide-login.php:1593
 msgid "Login Armor's hidden login address is suspended while %1$s is active: %1$s hides the login page instead. Deactivate %2$s to give the hidden address back to Login Armor."
 msgstr ""
 
-#: includes/class-hide-login.php:1813
+#: includes/class-hide-login.php:1902
 msgid "Page not found."
 msgstr ""
 
