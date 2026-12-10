@@ -165,6 +165,8 @@ function login_armor_uninstall_site(): void {
 		'login_armor_notif_digest_to',
 		'login_armor_syslog',
 		'login_armor_server_family',
+		// 2.11.3: one-shot Elementor CSS repair. Autoloaded while it waits for wp_loaded.
+		'login_armor_heal_elementor_css',
 		// 2.7.0 : the last .htaccess file this site could not write, or whose
 		// markers it refused to touch. Read by the Site Health test, which
 		// runs long after the five-minute transients have gone.
