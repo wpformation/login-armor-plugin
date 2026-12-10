@@ -7602,90 +7602,90 @@ msgstr ""
 msgid "If this was expected, no action is needed. If not, review the account immediately: unexpected administrator accounts are a common sign of compromise."
 msgstr ""
 
-#: includes/class-hide-login.php:204
+#: includes/class-hide-login.php:228
 msgid "This feature is not enabled."
 msgstr ""
 
-#: includes/class-hide-login.php:205
+#: includes/class-hide-login.php:229
 #: includes/Firewall/Firewall.php:413
 msgid "Forbidden"
 msgstr ""
 
-#: includes/class-hide-login.php:1253
+#: includes/class-hide-login.php:1555
 msgid "Dashboard"
 msgstr ""
 
-#: includes/class-hide-login.php:1291
+#: includes/class-hide-login.php:1593
 msgid "This slug cannot be used. Try Regenerate for a safe random slug."
 msgstr ""
 
-#: includes/class-hide-login.php:1448
+#: includes/class-hide-login.php:1750
 msgid "Method 1: WP-CLI (recommended)"
 msgstr ""
 
-#: includes/class-hide-login.php:1449
+#: includes/class-hide-login.php:1751
 msgid "Run from your server shell. It prints your login URL and changes nothing."
 msgstr ""
 
-#: includes/class-hide-login.php:1453
+#: includes/class-hide-login.php:1755
 msgid "Method 2: Database (phpMyAdmin, Adminer)"
 msgstr ""
 
 #. translators: %s: database table prefix.
-#: includes/class-hide-login.php:1456
+#: includes/class-hide-login.php:1758
 msgid "Run this SQL query to read your slug. Your login URL is your site address followed by /slug/, or by /?slug when your permalinks are set to Plain. Replace %s with your own prefix if different."
 msgstr ""
 
-#: includes/class-hide-login.php:1465
+#: includes/class-hide-login.php:1767
 msgid "Method 3: FTP last resort"
 msgstr ""
 
-#: includes/class-hide-login.php:1466
+#: includes/class-hide-login.php:1768
 msgid "Rename the plugin folder via FTP. WordPress auto-deactivates on the next admin load."
 msgstr ""
 
-#: includes/class-hide-login.php:1470
+#: includes/class-hide-login.php:1772
 msgid "Method 4: Safe mode"
 msgstr ""
 
-#: includes/class-hide-login.php:1471
+#: includes/class-hide-login.php:1773
 msgid "Add this line to wp-config.php. wp-login.php answers again, two-factor is not required, the firewall and the bot challenge only log. Your settings are untouched: delete the line once you are back in."
 msgstr ""
 
-#: includes/class-hide-login.php:1489
+#: includes/class-hide-login.php:1791
 msgid "[%s] LoginArmor: your login URL was regenerated"
 msgstr ""
 
-#: includes/class-hide-login.php:1491
+#: includes/class-hide-login.php:1793
 msgid "[%s] LoginArmor: your login URL"
 msgstr ""
 
-#: includes/class-hide-login.php:1495
+#: includes/class-hide-login.php:1797
 msgid "Your LoginArmor login URL was just regenerated."
 msgstr ""
 
-#: includes/class-hide-login.php:1496
+#: includes/class-hide-login.php:1798
 msgid "Here is your current LoginArmor login URL."
 msgstr ""
 
-#: includes/class-hide-login.php:1498
+#: includes/class-hide-login.php:1800
 msgid "Login URL:"
 msgstr ""
 
-#: includes/class-hide-login.php:1501
+#: includes/class-hide-login.php:1803
 msgid "Bookmark this URL now. If you lose it, use one of these recovery methods:"
 msgstr ""
 
-#: includes/class-hide-login.php:1511
+#: includes/class-hide-login.php:1813
 msgid "-- LoginArmor"
 msgstr ""
 
 #. translators: 1: plugin name, 2: same plugin name.
-#: includes/class-hide-login.php:1593
+#: includes/class-hide-login.php:1895
 msgid "Login Armor's hidden login address is suspended while %1$s is active: %1$s hides the login page instead. Deactivate %2$s to give the hidden address back to Login Armor."
 msgstr ""
 
-#: includes/class-hide-login.php:1902
+#: includes/class-hide-login.php:2204
 msgid "Page not found."
 msgstr ""
 

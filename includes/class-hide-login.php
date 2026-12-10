@@ -31,6 +31,13 @@ class HideLogin {
 	public const REDIRECT_NOT_FOUND   = 'notfound';
 	public const REDIRECT_URL         = 'url';
 
+	/**
+	 * How many times a redirect target is percent-decoded when looking for
+	 * the slug (2.11.2): a login URL nested in a `redirect_to` gains one layer
+	 * per nesting. Past this, the target counts as naming the slug.
+	 */
+	private const SLUG_DECODE_ROUNDS = 8;
+
 	public const RESERVED_SLUGS = array(
 		'wp-admin', 'wp-content', 'wp-includes', 'wp-json', 'wp-login',
 		'wp-signup', 'wp-register', 'wp-cron', 'wp-links-opml', 'wp-mail',
@@ -82,6 +89,17 @@ class HideLogin {
 	 * @var bool
 	 */
 	private bool $slug_request = false;
+
+	/**
+	 * True once this request has shown, other than by coming through the
+	 * slug, that its visitor holds it (2.11.2): a password just proven, a
+	 * session just closed, or a mailed key (recovery mode, privacy request,
+	 * multisite activation). See visitor_holds_slug().
+	 *
+	 * @since 2.11.2
+	 * @var bool
+	 */
+	private bool $slug_granted = false;
 
 	/**
 	 * True while core runs wp-login.php for a visitor who did not come
@@ -157,6 +175,12 @@ class HideLogin {
 		add_filter( 'site_url', array( $this, 'filter_site_url' ), 10, 4 );
 		add_filter( 'network_site_url', array( $this, 'filter_network_site_url' ), 10, 3 );
 		add_filter( 'wp_redirect', array( $this, 'filter_wp_redirect' ), 10, 2 );
+		// 2.11.2: the last word on every redirect, after any other filter.
+		add_filter( 'wp_redirect', array( $this, 'withhold_slug_from_redirect' ), PHP_INT_MAX, 2 );
+		// Before two-factor (99), whose challenge redirect names the slug.
+		add_filter( 'authenticate', array( $this, 'note_proven_credentials' ), 98, 3 );
+		add_action( 'wp_login', array( $this, 'note_slug_holder' ), 10, 0 );
+		add_action( 'wp_logout', array( $this, 'note_closed_session' ), 10, 1 );
 		add_filter( 'login_url', array( $this, 'filter_login_url' ), 10, 3 );
 		add_filter( 'register_url', array( $this, 'filter_register_url' ) );
 		add_filter( 'lostpassword_url', array( $this, 'filter_lostpassword_url' ), 10, 2 );
@@ -325,6 +349,7 @@ class HideLogin {
 				if ( '' !== $query ) {
 					$target .= ( str_contains( $target, '?' ) ? '&' : '?' ) . $this->sanitize_query_string( $query );
 				}
+				$this->slug_granted = true;
 				wp_safe_redirect( $target );
 				exit;
 			}
@@ -908,6 +933,8 @@ class HideLogin {
 							// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- See sanitize_query_string(): percent-encoding must survive.
 							? '?' . $this->sanitize_query_string( wp_unslash( $_SERVER['QUERY_STRING'] ) )
 							: '';
+						// 2.11.2: an activation key that core recognises.
+						$this->slug_granted = true;
 						wp_safe_redirect( $this->new_login_url() . $query );
 						exit;
 					}
@@ -1010,16 +1037,289 @@ class HideLogin {
 	/**
 	 * Whether the visitor behind this request already holds the slug (2.11.1).
 	 *
-	 * Two cases only: the request came in through the slug, or the visitor is
-	 * signed in (the toolbar's log-out link names the slug anyway). Same rule
-	 * as LockoutPage::render_on_trigger() since 2.8.0: the slug is named only
-	 * to whoever reached it.
+	 * The request came in through the slug, or the visitor is signed in (the
+	 * toolbar's log-out link names the slug anyway). Same rule as
+	 * LockoutPage::render_on_trigger() since 2.8.0: the slug is named only to
+	 * whoever reached it.
+	 *
+	 * 2.11.2 adds what a request can prove without coming through the slug,
+	 * because withhold_slug_from_redirect() now keeps the slug out of every
+	 * redirect sent to anyone else, whoever built it:
+	 *  - a URI that names the slug, read again here for a redirect that runs
+	 *    before intercept_request() (an HTTPS plugin on plugins_loaded, the
+	 *    canonical-host 301);
+	 *  - a password just proven by any login form (WooCommerce, a widget):
+	 *    two-factor sends that visitor to its challenge on the slug, and
+	 *    signing in would hand them the slug anyway;
+	 *  - a session that has just been closed (log-out, idle timeout);
+	 *  - a mailed key core has validated: recovery mode, a privacy request,
+	 *    a multisite activation.
 	 */
 	private function visitor_holds_slug(): bool {
-		if ( $this->slug_request ) {
+		if ( $this->slug_request || $this->slug_granted ) {
 			return true;
 		}
-		return function_exists( 'is_user_logged_in' ) && is_user_logged_in();
+		if ( function_exists( 'is_user_logged_in' ) && is_user_logged_in() ) {
+			return true;
+		}
+		if ( '' !== $this->slug && self::request_names_slug( $this->slug ) ) {
+			return true;
+		}
+		return self::recovery_session_active();
+	}
+
+	/**
+	 * Keep the slug out of a redirect sent to a visitor who does not hold it (2.11.2).
+	 *
+	 * Reported by Romain Allard: the MCP OAuth endpoints of WP Rocket and
+	 * Imagify (`/oauth/authorize/`) answer an anonymous visitor with
+	 * `wp_redirect( wp_login_url( $callback ) )`. wp_login_url() goes through
+	 * site_url(), which this module rewrites at the source, so the Location
+	 * header carried the hidden address to anyone who asked, in one request.
+	 * Any plugin that sends an anonymous visitor to wp_login_url() did the
+	 * same (members-only and "force login" plugins, OAuth servers, paywalls),
+	 * and filter_wp_redirect() could not see it: the slug was already there.
+	 *
+	 * Registered at PHP_INT_MAX on `wp_redirect`, after every filter of a
+	 * lower priority; core still runs a filter added later at that same
+	 * priority after this one, and what such a filter puts back is its own
+	 * doing. For
+	 * a visitor who does not hold the slug (visitor_holds_slug()), a target
+	 * whose path is the slug on this site becomes wp-login.php on the same
+	 * host, query kept: the visitor lands where wp-login.php leads them, the
+	 * 404. A slug left anywhere else in the target (an encoded `redirect_to`
+	 * that names it) turns the whole redirect into the site's wp-login.php.
+	 * Links in pages and e-mails are not touched: a password-reset or
+	 * welcome e-mail still has to give the slug to its recipient.
+	 *
+	 * Untyped with defaults: `wp_redirect` is a core filter, re-fired by
+	 * third parties with one argument, and `false` cancels a redirect.
+	 *
+	 * @since 2.11.2
+	 *
+	 * @param mixed $location Redirect target.
+	 * @param mixed $status   HTTP status code.
+	 * @return mixed
+	 */
+	public function withhold_slug_from_redirect( $location = '', $status = 302 ) {
+		if ( ! is_string( $location ) || '' === $location || '' === $this->slug ) {
+			return $location;
+		}
+		if ( ! $this->mentions_slug( $location ) ) {
+			return $location;
+		}
+		if ( $this->visitor_holds_slug() ) {
+			return $location;
+		}
+		/**
+		 * Filters whether a redirect that names the hidden login address is
+		 * withheld from a visitor who does not hold it.
+		 *
+		 * Return false to let it through, for instance on an intranet whose
+		 * "force login" plugin must send every visitor to the login page.
+		 * Doing so gives the hidden address to anyone who asks.
+		 *
+		 * @since 2.11.2
+		 *
+		 * @param bool   $withhold Default true.
+		 * @param string $location Redirect target, which names the slug.
+		 * @param mixed  $status   HTTP status code.
+		 */
+		if ( ! apply_filters( 'login_armor_withhold_slug_in_redirect', true, $location, $status ) ) {
+			return $location;
+		}
+		return $this->withhold_slug( $location );
+	}
+
+	/**
+	 * The redirect target without the slug (2.11.2): see withhold_slug_from_redirect().
+	 *
+	 * @param string $location Redirect target that may name the slug.
+	 */
+	private function withhold_slug( string $location ): string {
+		$slug      = preg_quote( $this->slug, '~' );
+		$authority = $this->site_authority_pattern();
+
+		foreach ( $this->site_base_paths() as $base ) {
+			$quoted = preg_quote( $base, '~' );
+			// The slug as the path of the target, on this site or relative:
+			// /<slug> and /<slug>/, followed by the query, the fragment or
+			// nothing. /<slug>/more and /<slug>-other are other pages.
+			$location = (string) preg_replace_callback(
+				'~^(' . $authority . ')?' . $quoted . $slug . '/?(?=[?#]|$)~i',
+				static function ( array $m ) use ( $base ): string {
+					return ( $m[1] ?? '' ) . $base . 'wp-login.php';
+				},
+				$location
+			);
+			// Plain permalinks: get_login_url() gives /?<slug>. With pretty
+			// permalinks /?<slug> is not the login page (intercept_request()
+			// case 2), so a target such as /?<slug>&campaign=x stays as it is.
+			if ( ! get_option( 'permalink_structure' ) ) {
+				$location = (string) preg_replace_callback(
+					'~^(' . $authority . ')?' . $quoted . '(?:index\.php)?\?' . $slug . '=?(&|(?=#)|$)~i',
+					static function ( array $m ) use ( $base ): string {
+						return ( $m[1] ?? '' ) . $base . 'wp-login.php' . ( '&' === ( $m[2] ?? '' ) ? '?' : '' );
+					},
+					$location
+				);
+			}
+		}
+
+		if ( $this->url_names_slug( $location ) ) {
+			return home_url( '/wp-login.php' );
+		}
+		return $location;
+	}
+
+	/**
+	 * Does this URL name the slug as a login address anywhere, decoded or
+	 * not (2.11.2)? A path on this site or a relative one that is the slug,
+	 * at the start, after this site's host or as a parameter value; with
+	 * plain permalinks, the slug as a query key.
+	 *
+	 * @param string $url URL to inspect.
+	 */
+	private function url_names_slug( string $url ): bool {
+		$slug      = preg_quote( $this->slug, '~' );
+		$authority = $this->site_authority_pattern();
+		$patterns  = array();
+		foreach ( $this->site_base_paths() as $base ) {
+			$patterns[] = '~(?:^|' . $authority . '|[=&?,;\s"\'(])' . preg_quote( $base, '~' ) . $slug . '/?(?=[?#&"\'\s)]|$)~i';
+		}
+		if ( ! get_option( 'permalink_structure' ) ) {
+			$patterns[] = '~[?&]' . $slug . '=?(?=[&#"\'\s]|$)~i';
+		}
+
+		$candidate = $url;
+		for ( $round = 0; $round < self::SLUG_DECODE_ROUNDS; $round++ ) {
+			foreach ( $patterns as $pattern ) {
+				if ( preg_match( $pattern, $candidate ) ) {
+					return true;
+				}
+			}
+			$decoded = rawurldecode( $candidate );
+			if ( $decoded === $candidate ) {
+				return false;
+			}
+			$candidate = $decoded;
+		}
+		// Still encoded after every round: whatever is left is not read, so
+		// it is treated as naming the slug.
+		return true;
+	}
+
+	/**
+	 * Does this URL contain the slug at all, as written or once decoded, up
+	 * to SLUG_DECODE_ROUNDS times (2.11.2)? The cheap test before anything
+	 * else: a slug whose letters are percent-encoded (`%70orte`) must not slip
+	 * past it. A URL still encoded after the last round counts as containing it.
+	 *
+	 * @param string $url URL to inspect.
+	 */
+	private function mentions_slug( string $url ): bool {
+		$candidate = $url;
+		for ( $round = 0; $round < self::SLUG_DECODE_ROUNDS; $round++ ) {
+			if ( false !== stripos( $candidate, $this->slug ) ) {
+				return true;
+			}
+			$decoded = rawurldecode( $candidate );
+			if ( $decoded === $candidate ) {
+				return false;
+			}
+			$candidate = $decoded;
+		}
+		return true;
+	}
+
+	/**
+	 * Regex fragment for an authority on one of this site's hosts (2.11.2):
+	 * optional scheme, `//`, the home, site or request host, optional port.
+	 */
+	private function site_authority_pattern(): string {
+		$hosts = array(
+			strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ),
+			strtolower( (string) wp_parse_url( site_url(), PHP_URL_HOST ) ),
+		);
+		if ( isset( $_SERVER['HTTP_HOST'] ) ) {
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitised on the same line; only quoted into a regex.
+			$hosts[] = strtolower( (string) strtok( sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ), ':' ) );
+		}
+		$hosts = array_values( array_unique( array_filter( $hosts ) ) );
+		if ( array() === $hosts ) {
+			return '(?!)';
+		}
+		$quoted = array();
+		foreach ( $hosts as $host ) {
+			$quoted[] = preg_quote( $host, '~' );
+		}
+		return '(?:[a-z][a-z0-9+.\-]*:)?//(?:' . implode( '|', $quoted ) . ')(?::\d+)?';
+	}
+
+	/**
+	 * The paths the slug hangs from (2.11.2): home's and site's, with a
+	 * trailing slash. Both, as intercept_request() matches both.
+	 *
+	 * @return string[]
+	 */
+	private function site_base_paths(): array {
+		$bases = array();
+		foreach ( array( home_url(), site_url() ) as $url ) {
+			$path    = (string) wp_parse_url( (string) $url, PHP_URL_PATH );
+			$bases[] = '/' . ltrim( trailingslashit( $path ), '/' );
+		}
+		return array_values( array_unique( $bases ) );
+	}
+
+	/**
+	 * A password has just been proven (2.11.2): see visitor_holds_slug().
+	 *
+	 * Priority 98 on `authenticate`, before two-factor (99), which redirects
+	 * the visitor to its challenge on the slug and exits. Returns the value
+	 * untouched. Untyped with defaults: `authenticate` is re-fired by third
+	 * parties with fewer arguments.
+	 *
+	 * @since 2.11.2
+	 *
+	 * @param mixed $user     Authenticated user or error.
+	 * @param mixed $username Username (unused).
+	 * @param mixed $password Password (unused).
+	 * @return mixed
+	 */
+	public function note_proven_credentials( $user = null, $username = '', $password = '' ) {
+		unset( $username, $password );
+		if ( $user instanceof \WP_User ) {
+			$this->slug_granted = true;
+		}
+		return $user;
+	}
+
+	/**
+	 * A session has just opened (2.11.2): see visitor_holds_slug().
+	 *
+	 * @since 2.11.2
+	 */
+	public function note_slug_holder(): void {
+		$this->slug_granted = true;
+	}
+
+	/**
+	 * A session has just closed (2.11.2): see visitor_holds_slug().
+	 *
+	 * After wp_logout() the visitor is no longer signed in, yet a log-out link
+	 * or an idle timeout sends them to the login page they were using a
+	 * moment ago. Core fires `wp_logout` with the ID of the user signed out,
+	 * 0 when nobody was: a plugin calling wp_logout() for an anonymous
+	 * visitor proves nothing. Untyped with a default: core hook.
+	 *
+	 * @since 2.11.2
+	 *
+	 * @param mixed $user_id ID of the user signed out.
+	 */
+	public function note_closed_session( $user_id = 0 ): void {
+		if ( is_numeric( $user_id ) && (int) $user_id > 0 ) {
+			$this->slug_granted = true;
+		}
 	}
 
 	/**
@@ -1184,6 +1484,8 @@ class HideLogin {
 			// phpcs:enable WordPress.Security.NonceVerification.Recommended
 			$result     = wp_validate_user_request_key( $request_id, $key );
 			if ( ! is_wp_error( $result ) ) {
+				// 2.11.2: a confirmation key that core has just validated.
+				$this->slug_granted = true;
 				wp_safe_redirect(
 					add_query_arg(
 						array(
