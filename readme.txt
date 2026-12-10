@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.2
+Stable tag: 2.11.3
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -289,6 +289,12 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.3 =
+Fixes two regressions introduced in 2.11.0. Updating is recommended for every site that uses "Restrict REST API" with Elementor, or both author options together.
+
+* Fixed - "Restrict REST API" no longer blocks Elementor's own internal requests while a public page is rendered, so global colors and fonts are written into the page CSS again. A site that already stored the shortened CSS files regenerates them once on update. Reported by Romain Allard, thank you.
+* Fixed - With "Obfuscate author slugs" and "Prevent author enumeration" both on, an author archive answered 301 to the home page. It answers 200 again. Probes such as ?author=1 stay redirected.
+
 = 2.11.2 =
 Security release: a plugin that sends anonymous visitors to the login page revealed the hidden login address. Updating is recommended for every site that uses the hidden login address. No setting changes.
 
@@ -304,22 +310,10 @@ Security release: an anonymous visitor could obtain the hidden login address thr
 * Security - With two-factor authentication on, a crafted password-protected post request sent to wp-login.php was answered with a redirect to the hidden address. It now redirects to /wp-login.php.
 * Changed - A third-party plugin that sends anonymous visitors to a hard-coded /wp-login.php now leaves them on the 404 page. Build login links with wp_login_url(), which still leads to the hidden address.
 
-= 2.11.0 =
-Three new protections, fixes from two security audits, and the Divi 5 fix. Updating is recommended for every site.
-
-* New - Missing root .htaccess: on Apache or LiteSpeed, saving the Hardening settings creates it with the Login Armor rules only, then checks that the home page still answers. A server error removes it at once. An update alone writes nothing.
-* New - Slow distributed attacks: 10 addresses in 24 hours on one username open an incident (5 in 30 minutes still do).
-* New - When the site's security keys change, the authenticator secret can no longer be read. The two-factor screen now says so and lists the ways out, these attempts count toward no lockout, and the administrator is alerted.
-* New - Two-factor grace period: a blocked account gets an e-mail giving the cause, and a reminder goes out 48 hours before the deadline.
-* New - CIDR ranges in the safelist, and the equivalent nginx rule for the three settings that only work through .htaccess.
-* Security - Blocked networks written in CIDR now really block. Networks imported earlier become active on update.
-* Security - REST API restriction, XML-RPC blocking and author enumeration close bypasses through a POST body, an encoded path or a list.
-* Security - Idle timeout: an expired session is refused on admin-ajax.php, and every session of the account is closed.
-* Fixed - "Hide WordPress version" broke the Divi 5 Visual Builder text editor: only a ?ver= equal to the WordPress version is replaced, and nothing applies to a logged-in user.
-* Fixed - "Save all changes" ended in an error 500 when the Activity Log was off.
-* Fixed - With WP-CLI 3, the first command after activating the plugin ended without any output.
-
 == Upgrade Notice ==
+
+= 2.11.3 =
+Fixes the display of Elementor sites that use "Restrict REST API", and author archives when slug obfuscation and author enumeration are both on.
 
 = 2.11.2 =
 Security: a plugin that sends anonymous visitors to the login page, such as the MCP sign-in of WP Rocket and Imagify, revealed the hidden login address. Recommended for every site that uses the hidden login address.

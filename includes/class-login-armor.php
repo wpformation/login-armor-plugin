@@ -84,6 +84,18 @@ class LoginArmor {
 	 */
 	public const PROVISION_LOCK_OPTION = 'login_armor_provision_lock';
 
+	/**
+	 * One-shot flag: regenerate Elementor CSS written while the 2.11.0 REST gate was wrong.
+	 *
+	 * Autoloaded on purpose. The callback looks for it in the options WordPress
+	 * has already loaded, and must not call get_option() on a row that is not
+	 * there: that query would run on every front-end request without a
+	 * persistent object cache.
+	 *
+	 * @since 2.11.3
+	 */
+	public const OPTION_HEAL_ELEMENTOR_CSS = 'login_armor_heal_elementor_css';
+
 	/** Transient gating the once-a-day admin-side cron self-check. */
 	public const CRONS_CHECKED_TRANSIENT = 'login_armor_crons_checked';
 
@@ -367,6 +379,72 @@ class LoginArmor {
 		// after the loggers register at 10, so the row lands in a signed chain
 		// rather than ahead of it.
 		add_action( 'init', [ $this, 'observe_safe_mode' ], 20 );
+
+		// 2.11.3: Elementor stylesheets written while Restrict REST API refused
+		// the plugin's own internal REST calls. The upgrade step plants the
+		// flag; this callback consumes it once. Registered on every request,
+		// including after the toggle has been switched off.
+		add_action( 'wp_loaded', [ $this, 'heal_elementor_css' ] );
+	}
+
+	/**
+	 * Regenerate Elementor CSS once, if the 2.11.3 upgrade asked for it.
+	 *
+	 * Reads the autoloaded options WordPress already fetched. An absent flag
+	 * costs no further query. When the flag is present it is deleted first,
+	 * so a failure inside Elementor or WP Rocket cannot schedule another try
+	 * on the next request, and only the request whose delete succeeds goes
+	 * on. `clear_cache()` is what Elementor's "Regenerate CSS & Data" does;
+	 * `rocket_clean_domain()` then drops the copy WP Rocket may have stored
+	 * of the truncated file. A Throwable from either is caught.
+	 *
+	 * Untyped and with no required argument: a third party can re-fire
+	 * `wp_loaded` with a value this callback does not expect.
+	 *
+	 * @since 2.11.3
+	 *
+	 * @param mixed $passed Unused. Core fires the hook with no argument.
+	 */
+	public function heal_elementor_css( $passed = null ) {
+		unset( $passed );
+		if ( ! function_exists( 'wp_load_alloptions' ) ) {
+			return;
+		}
+		$alloptions = wp_load_alloptions();
+		if ( ! is_array( $alloptions ) || ! array_key_exists( self::OPTION_HEAL_ELEMENTOR_CSS, $alloptions ) ) {
+			return;
+		}
+
+		// Only the request whose delete succeeds repairs. Two first requests can
+		// both find the flag in alloptions before either deletes it.
+		if ( ! delete_option( self::OPTION_HEAL_ELEMENTOR_CSS ) ) {
+			return;
+		}
+
+		// The class name stays a string: Elementor is optional, and naming the
+		// class here would make it a hard dependency of the analysis.
+		$elementor = 'Elementor\Plugin';
+		if ( ! did_action( 'elementor/loaded' ) || ! class_exists( $elementor ) ) {
+			return;
+		}
+		$plugin = $elementor::$instance ?? null;
+		$files  = is_object( $plugin ) ? ( $plugin->files_manager ?? null ) : null;
+		if ( ! is_object( $files ) || ! is_callable( array( $files, 'clear_cache' ) ) ) {
+			return;
+		}
+
+		// A third party's failure must not break the page that consumed the
+		// flag. WP Rocket is purged only once Elementor really cleared its files:
+		// purging a site whose CSS were not rebuilt would only cost a full
+		// cache rebuild.
+		try {
+			$files->clear_cache();
+			if ( function_exists( 'rocket_clean_domain' ) ) {
+				rocket_clean_domain();
+			}
+		} catch ( \Throwable ) {
+			return;
+		}
 	}
 
 	/**
@@ -701,6 +779,26 @@ class LoginArmor {
 				// They finished, but a refused ALTER must remain eligible for retry.
 				update_option( 'login_armor_db_version', version_compare( $stored, '2.10.0', '<' ) ? '2.10.0' : $stored, false );
 				return;
+			}
+		}
+
+		// 2.11.3: Elementor wrote truncated CSS on sites that served pages under
+		// 2.11.0, 2.11.1 or 2.11.2 with Restrict REST API on. The flag is per
+		// site, like every other step of this ladder, and it is planted only.
+		// wp_loaded consumes it. The recorded version cannot tell every such
+		// site apart: one may still record 2.10.x after a refused index while it
+		// ran 2.11.x code, another may have turned the restriction off since.
+		// So the flag is planted from any 2.11.x record, and from an older one
+		// when the restriction is on. The repair is what Elementor itself does
+		// on every plugin update since 3.33, so a site with nothing to repair
+		// only rebuilds its CSS once. A refused index above returns before this
+		// line, so the retry of the 2.11.0 step is unchanged. The read is
+		// to_bool(): the string "false" stored by WP-CLI is off.
+		if ( version_compare( $stored, '2.11.3', '<' ) && version_compare( $target, '2.11.3', '>=' ) ) {
+			$hardening = get_option( 'login_armor_hardening', array() );
+			$restrict  = is_array( $hardening ) && array_key_exists( 'restrict_rest_api', $hardening ) && self::to_bool( $hardening['restrict_rest_api'] );
+			if ( $restrict || version_compare( $stored, '2.11.0', '>=' ) ) {
+				update_option( self::OPTION_HEAL_ELEMENTOR_CSS, '1', true );
 			}
 		}
 

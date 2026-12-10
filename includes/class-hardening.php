@@ -1678,21 +1678,55 @@ class Hardening {
 	}
 
 	/**
+	 * Author id this request's `request` filter just resolved from a masked slug.
+	 *
+	 * Since 2.11.0 this guard reads `author` from the query vars, which is also
+	 * where the slug obfuscation writes the id it resolved. With both toggles
+	 * on, `/author/u-…/` became a 301 home. Reset at the start of every filter
+	 * pass, so an id remembered from an earlier request never exempts `?author=`.
+	 *
+	 * @var int
+	 */
+	private static int $resolved_author_id = 0;
+
+	/**
 	 * Redirect numeric ?author= queries to the home page.
 	 *
 	 * Skipped in wp-admin for logged-in users with `edit_posts` so that the
 	 * core author filter on edit.php (Posts/Pages list "All / Mine / <author>")
 	 * keeps working. The frontend enumeration vector remains blocked.
+	 *
+	 * The id `filter_author_request()` has just written is the archive the
+	 * visitor asked for by its masked slug, not an enumeration probe.
 	 */
 	public function block_author_query( $wp = null ): void {
 		if ( is_admin() && current_user_can( 'edit_posts' ) ) {
 			return;
 		}
 		$author = is_object( $wp ) && isset( $wp->query_vars ) && is_array( $wp->query_vars ) ? ( $wp->query_vars['author'] ?? '' ) : '';
-		if ( self::author_query_names_an_author( $author ) ) {
+		if ( self::author_query_names_an_author( $author ) && ! self::author_query_is_resolved_id( $author ) ) {
 			wp_safe_redirect( home_url(), 301 );
 			exit;
 		}
+	}
+
+	/**
+	 * Whether `author` is exactly the id the slug filter resolved on this pass.
+	 *
+	 * Integer 7 and the string "7" are that id. "07", "0,7" and "7a" are not,
+	 * even though each of them selects author 7 the way WP_Query does.
+	 *
+	 * @param mixed $author Raw query var.
+	 */
+	private static function author_query_is_resolved_id( $author ): bool {
+		$id = self::$resolved_author_id;
+		if ( $id <= 0 ) {
+			return false;
+		}
+		if ( is_int( $author ) ) {
+			return $author === $id;
+		}
+		return is_string( $author ) && $author === (string) $id;
 	}
 
 	/**
@@ -1926,13 +1960,18 @@ class Hardening {
 	 * Resolve an incoming obfuscated author_name back to a real user_id.
 	 *
 	 * Swaps the `author_name` query var for `author` (numeric) so the query
-	 * hits the correct user. Requests with a non-matching slug fall through
+	 * hits the correct user. The resolved id is remembered for
+	 * `block_author_query()`, which would otherwise treat that variable as an
+	 * enumeration probe. Requests with a non-matching slug fall through
 	 * unchanged, producing a 404: never a disclosure of valid user_logins.
 	 *
 	 * @param array<string, mixed> $query_vars Parsed query vars.
 	 * @return array<string, mixed>
 	 */
 	public function filter_author_request( $query_vars = array() ) {
+		// Every pass starts clean. The id from a previous request, or from an
+		// earlier pass in this one, must not exempt a later ?author= probe.
+		self::$resolved_author_id = 0;
 		if ( ! is_array( $query_vars ) ) {
 			return $query_vars; // Untyped defensively: pass through unexpected values.
 		}
@@ -1949,6 +1988,7 @@ class Hardening {
 		if ( $user_id > 0 ) {
 			unset( $query_vars['author_name'] );
 			$query_vars['author'] = $user_id;
+			self::$resolved_author_id = $user_id;
 		}
 
 		return $query_vars;
@@ -1995,7 +2035,21 @@ class Hardening {
 	}
 
 	/**
-	 * Enforce the REST allowlist for every REST dispatch, including subrequests.
+	 * Enforce the REST allowlist for every dispatch of a REST request served over HTTP.
+	 *
+	 * `rest_pre_dispatch` also runs for `rest_do_request()` during an ordinary
+	 * page render. Elementor 4.4.3 asks `/elementor/v1/globals/colors/*` and
+	 * `/elementor/v1/globals/typography/*` that way while it writes
+	 * `uploads/elementor/css/post-<id>.css`. Refusing those calls to an
+	 * anonymous visitor (the 2.11.0 move onto this hook) stored a stylesheet
+	 * without the global colors and fonts, and that file was then served to
+	 * everyone. A route that arrived over HTTP, including `?rest_route=`, a
+	 * POST body, an `_embed` sub-request or a `batch/v1` item, is still judged:
+	 * those are served REST requests, which is why the gate moved here.
+	 *
+	 * Untyped with defaults, like every callback on a core hook.
+	 *
+	 * @since 2.11.0
 	 *
 	 * @param mixed $result  Response supplied by an earlier filter.
 	 * @param mixed $server  REST server (unused).
@@ -2007,6 +2061,12 @@ class Hardening {
 		if ( ! empty( $result ) || is_user_logged_in() || ! $request instanceof \WP_REST_Request ) {
 			return $result;
 		}
+		// rest_do_request() outside a REST request served over HTTP is the site
+		// talking to itself (Elementor global colors and fonts, editor preloads).
+		// Same rule as LimitLogin::gate_rest_dispatch().
+		if ( function_exists( 'wp_is_serving_rest_request' ) && ! wp_is_serving_rest_request() ) {
+			return $result;
+		}
 		$route = ltrim( (string) $request->get_route(), '/' );
 		if ( $this->is_public_rest_route( $route ) ) {
 			return $result;
@@ -2015,7 +2075,6 @@ class Hardening {
 		// A response, never a WP_Error: dispatch() converts an error returned
 		// here, but the batch/v1 loop hands it to rest_post_dispatch and to
 		// envelope_response(), which call response methods on it (fatal).
-		// Same rule as LimitLogin::gate_rest_dispatch().
 		return rest_convert_error_to_response( $error );
 	}
 
