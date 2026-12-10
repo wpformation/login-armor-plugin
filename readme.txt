@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.1
+Stable tag: 2.11.2
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -289,6 +289,12 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.2 =
+Security release: a plugin that sends anonymous visitors to the login page revealed the hidden login address. Updating is recommended for every site that uses the hidden login address. No setting changes.
+
+* Security - A plugin that redirects an anonymous visitor to wp_login_url() put the hidden address in the redirect: the MCP sign-in (OAuth) of WP Rocket and Imagify gave it away in one request. A redirect that names the hidden address is now withheld from any visitor who does not already hold it, whichever plugin builds it, and the visitor is sent to /wp-login.php, which answers 404. Reported by Romain Allard, thank you.
+* Changed - Visitors who came through the hidden address, signed-in users and visitors who have just entered their password on any login form still reach it. A site that must send every visitor to its login page, such as an intranet with a "force login" plugin, can turn this off with the login_armor_withhold_slug_in_redirect filter, which gives the address to anyone who asks.
+
 = 2.11.1 =
 Security release: an anonymous visitor could obtain the hidden login address through a redirect. Updating is recommended for every site that uses the hidden login address. No setting changes.
 
@@ -313,19 +319,10 @@ Three new protections, fixes from two security audits, and the Divi 5 fix. Updat
 * Fixed - "Save all changes" ended in an error 500 when the Activity Log was off.
 * Fixed - With WP-CLI 3, the first command after activating the plugin ended without any output.
 
-= 2.10.1 =
-Security release: ten fixes from a security audit of 2.10.0. Updating is recommended for every site. No setting changes.
-
-* Security - Multisite: an account enrolled in two-factor authentication is now asked for its code on every site of the network, including sites where the module is off. Signing in on such a site skipped the second factor.
-* Security - Hidden login URL: a crafted request could still sign in through wp-login.php. It now gets the same 404 as any other.
-* Security - Brute force: a successful login cleared the failures of every account from that address. Only the account that signed in is reset now.
-* Security - The honeypot now refuses a login even when the password is right.
-* Security - Behind a declared proxy, an invalid byte in the forwarding header left the attempt uncounted.
-* Security - Request firewall: the REST API exemption and the allow list no longer cover paths that only look like them.
-* Security - Bot challenge: the request limit counts IPv6 addresses per /64 network.
-* Security - Two-factor: an account that uses an authenticator app is no longer offered the e-mail code, unless its app secret can no longer be read. Confirming a reset requires the right to edit that account, and the confirmation never goes to the account being reset.
-
 == Upgrade Notice ==
+
+= 2.11.2 =
+Security: a plugin that sends anonymous visitors to the login page, such as the MCP sign-in of WP Rocket and Imagify, revealed the hidden login address. Recommended for every site that uses the hidden login address.
 
 = 2.11.1 =
 Security: an anonymous visitor could obtain the hidden login address through a redirect (second hostname, comment form, safe mode, protected posts with two-factor). Recommended for every site that uses the hidden login address.
