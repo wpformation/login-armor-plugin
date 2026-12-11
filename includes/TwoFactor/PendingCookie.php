@@ -14,8 +14,8 @@
  *   2. All equality checks on signatures use hash_equals (constant-time).
  *   3. SameSite=Strict prevents the cookie from being sent on any cross-site
  *      navigation (the pending-2FA flow has no legitimate cross-site need).
- *   4. Cookie path is scoped to the Hide Login slug when active, else to
- *      COOKIEPATH (the WP install directory).
+ *   4. Cookie path is the path of the login address the 2FA redirect uses
+ *      when Hide Login is active, else COOKIEPATH (the WP install directory).
  *
  * @package LoginArmor\TwoFactor
  * @since   2.1.0
@@ -106,30 +106,40 @@ class PendingCookie {
 	}
 
 	/**
-	 * Compute the cookie path. Uses the Hide Login slug when the module is active,
-	 * else falls back to COOKIEPATH (WP install directory).
+	 * Compute the cookie path.
 	 *
-	 * V2.1.13: returns the slug WITHOUT a trailing slash. RFC 6265 §5.1.4 path-match
-	 * accepts a cookie-path that's a strict prefix of the request-path as long as the
-	 * first byte of the request-path beyond the cookie-path is `/`: so cookie path
-	 * `/<slug>` matches request paths `/<slug>`, `/<slug>/`, and `/<slug>/...`, but
-	 * does NOT match `/<slug>XYZ`. Cookie path `/<slug>/` (the V2.1.12 default) only
-	 * matched `/<slug>/...` and FAILED to match a bare `/<slug>` request: which is
-	 * the URL the trailing-slash normalisation in `HideLogin::handle_loaded()` emits
-	 * on installs whose permalink_structure does NOT end with `/`. Result: the 2FA
-	 * pending cookie was silently dropped on those installs after the trailing-slash
-	 * 302, `maybe_render_verification()` saw `token_data === false`, and bounced the
-	 * user back to the login page with no error message. Reported by Alexandre Puy
-	 * on dumouriez.com 2026-05-11 (permalink `/%postname%` without trailing slash).
+	 * When Hide Login is really serving the hidden address, the path is the
+	 * path of `HideLogin::get_login_url()`: that is the address
+	 * `intercept_login()` redirects to. Pretty permalinks at the root give
+	 * `/<slug>`. A site in a subdirectory gives `/blog/<slug>` (pretty) or
+	 * `/blog` (plain). Plain permalinks at the root give `/`, because the
+	 * verify screen is `/?<slug>&login-armor-2fa=verify` and a cookie scoped
+	 * to `/<slug>` is never sent there (RFC 6265 §5.1.4).
+	 *
+	 * The path has no trailing slash, except the root `/` which rtrim would
+	 * erase. V2.1.13: RFC 6265 §5.1.4 matches a cookie-path that is a strict
+	 * prefix of the request-path when the next byte is `/`. So `/<slug>`
+	 * matches `/<slug>`, `/<slug>/` and `/<slug>/...`, and does not match
+	 * `/<slug>XYZ`. `/<slug>/` (the V2.1.12 default) missed a bare `/<slug>`,
+	 * which is what `HideLogin::handle_loaded()` emits when the permalink
+	 * structure does not end with `/`. The pending cookie was then dropped
+	 * and verification bounced. Reported by Alexandre Puy on dumouriez.com
+	 * 2026-05-11 (permalink `/%postname%`).
+	 *
+	 * Hide Login inactive, or standing down beside an exclusive plugin:
+	 * COOKIEPATH, as before. The login form is not under the slug.
 	 */
 	public static function get_path(): string {
 		// 2.10.0: is_active(), not is_enabled(): while Hide Login stands down
 		// beside an exclusive plugin, the login form is not under the slug.
 		if ( class_exists( '\\LoginArmor\\HideLogin' ) && \LoginArmor\HideLogin::is_active() ) {
-			$slug = (string) get_option( 'login_armor_hide_slug', '' );
-			if ( '' !== $slug ) {
-				return '/' . trim( $slug, '/' );
+			$parsed = wp_parse_url( \LoginArmor\HideLogin::get_login_url(), PHP_URL_PATH );
+			$path   = is_string( $parsed ) ? $parsed : '';
+			$path   = rtrim( $path, '/' );
+			if ( '' === $path ) {
+				return '/';
 			}
+			return $path;
 		}
 		return defined( 'COOKIEPATH' ) && COOKIEPATH !== '' ? COOKIEPATH : '/';
 	}

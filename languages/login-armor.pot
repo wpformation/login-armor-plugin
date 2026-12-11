@@ -7578,27 +7578,27 @@ msgstr ""
 msgid "Login Armor could not write to %s, so a rule you switched on is saved but not applied. Check the file permissions and the free space on the volume."
 msgstr ""
 
-#: includes/class-hardening.php:2074
-#: includes/class-hardening.php:2299
+#: includes/class-hardening.php:2114
+#: includes/class-hardening.php:2339
 msgid "REST API access restricted to authenticated users."
 msgstr ""
 
 #. translators: %s: site name.
-#: includes/class-hardening.php:2937
+#: includes/class-hardening.php:2977
 msgid "[%s] New administrator account detected"
 msgstr ""
 
 #. translators: 1: user login, 2: user email.
-#: includes/class-hardening.php:2944
+#: includes/class-hardening.php:2984
 msgid "The account \"%1$s\" (%2$s) was just promoted to the administrator role."
 msgstr ""
 
 #. translators: 1: user login, 2: user email.
-#: includes/class-hardening.php:2951
+#: includes/class-hardening.php:2991
 msgid "A new account \"%1$s\" (%2$s) was just created with the administrator role."
 msgstr ""
 
-#: includes/class-hardening.php:2957
+#: includes/class-hardening.php:2997
 msgid "If this was expected, no action is needed. If not, review the account immediately: unexpected administrator accounts are a common sign of compromise."
 msgstr ""
 
@@ -7737,26 +7737,26 @@ msgstr ""
 msgid "Access to this endpoint is temporarily restricted due to suspicious activity from your IP."
 msgstr ""
 
-#: includes/class-login-armor.php:474
+#: includes/class-login-armor.php:490
 msgid "LoginArmor every 5 minutes"
 msgstr ""
 
-#: includes/class-login-armor.php:480
+#: includes/class-login-armor.php:496
 msgid "LoginArmor every minute"
 msgstr ""
 
-#: includes/class-login-armor.php:486
+#: includes/class-login-armor.php:502
 msgid "LoginArmor hourly"
 msgstr ""
 
-#: includes/class-login-armor.php:2449
+#: includes/class-login-armor.php:2471
 #: includes/AI/PostureAdvisor.php:219
 #: admin/views/page.php:31
 msgid "Settings"
 msgstr ""
 
 #. translators: %s: IP method name
-#: includes/class-login-armor.php:3026
+#: includes/class-login-armor.php:3048
 msgid "%s is read from a proxy header but no trusted proxies are listed: lockouts stay paused until you add your proxy addresses"
 msgstr ""
 

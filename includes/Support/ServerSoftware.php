@@ -54,6 +54,21 @@ final class ServerSoftware {
 	}
 
 	/**
+	 * Whether this process carries a web server banner.
+	 *
+	 * WP-CLI and PHP on the command line leave SERVER_SOFTWARE unset or
+	 * empty. Web servers normally name themselves, PHP's built-in server
+	 * included, whose banner matches no family this plugin knows. A server
+	 * that sends no banner is read like a CLI process: no conclusion about
+	 * a missing .htaccess, which errs toward silence, not a false alert.
+	 */
+	public static function has_banner(): bool {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- read-only presence check of the same banner detect() classifies.
+		$banner = isset( $_SERVER['SERVER_SOFTWARE'] ) ? trim( (string) $_SERVER['SERVER_SOFTWARE'] ) : '';
+		return '' !== $banner;
+	}
+
+	/**
 	 * admin_init: remember the family, written only when it changes.
 	 * Untyped and argument-free like every callback on a core hook.
 	 */
