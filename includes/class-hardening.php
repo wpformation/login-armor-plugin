@@ -1215,6 +1215,26 @@ class Hardening {
 	}
 
 	/**
+	 * Drop a missing_file record that names this path.
+	 *
+	 * nginx and IIS never read the file, so the record cannot be true.
+	 * Anything else (another path, another reason, or no record) is left
+	 * untouched: no write on the common request.
+	 *
+	 * @param string $path Full path to the .htaccess file.
+	 */
+	private static function forget_obsolete_missing_file( string $path ): void {
+		$last = get_option( self::OPTION_HTACCESS_LAST_FAILURE, array() );
+		if ( ! is_array( $last ) ) {
+			return;
+		}
+		if ( 'missing_file' !== ( $last['kind'] ?? '' ) || ( $last['path'] ?? '' ) !== $path ) {
+			return;
+		}
+		delete_option( self::OPTION_HTACCESS_LAST_FAILURE );
+	}
+
+	/**
 	 * Read one snapshot. Return the proposed contents, true for a no-op, or false for a refusal.
 	 *
 	 * @since 2.11.0
@@ -1241,6 +1261,26 @@ class Hardening {
 				return $block;
 			}
 			if ( ! $can_create && 'unknown' !== $family ) {
+				// nginx and IIS. A missing_file record for this path is
+				// obsolete, including one written by WP-CLI before the family
+				// was remembered. Only the admin screens, Site Health and
+				// WP-CLI read that record, so only an admin request or a CLI
+				// process clears it: a public page view skips the lookup of
+				// an option that is not autoloaded.
+				if ( is_admin() || ! ServerSoftware::has_banner() ) {
+					self::forget_obsolete_missing_file( $path );
+				}
+				return true;
+			}
+			if ( 'unknown' === $family && ! ServerSoftware::has_banner() ) {
+				// No banner and no remembered family: WP-CLI or PHP CLI.
+				// Do not create the file and do not record missing_file.
+				// true is a no-op, not a refusal: the first web request,
+				// which carries a banner, records or creates as that server
+				// requires. A save, an import, the guided setup or an
+				// activation run from WP-CLI reach this branch too, with
+				// $report true, and get the same no-op: sync_htaccess() counts
+				// recorded failures, not this return value (D-20261210-14).
 				return true;
 			}
 			// A site upgraded with the toggle already on may get no new save.

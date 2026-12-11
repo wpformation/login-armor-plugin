@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.3
+Stable tag: 2.11.4
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -160,6 +160,18 @@ If you cannot reach a shell either, there is a break-glass switch: add `define( 
 
 To test the lockout, start from an address that is neither this server's own nor on the IP safelist: a failed login sent from the server itself (curl to 127.0.0.1) is never counted. Afterwards, `wp login-armor unblock <ip> --resolve-incidents` lifts the lock and closes the incidents the test opened. The IP safelist takes ranges too, for example `2001:db8:abcd::/48` for an IPv6 prefix whose addresses change every day; ranges wider than /16 (IPv4) or /48 (IPv6) are refused.
 
+= Can a visitor still find the hidden login address? =
+
+Not through a redirect. Since 2.11.2, when a plugin or a theme sends a visitor who is not signed in to the login page (members-only content, a "force login" plugin, an OAuth server), the visitor lands on `wp-login.php`, which answers 404. Only a visitor who is signed in, who came through the hidden address, or who has just proved a password or signed out, is sent to it.
+
+A login link printed in a page is another matter: anyone who reads the page sees the address, as with any plugin that hides the login page. Login Armor leaves these links alone, because a link that led to the 404 would leave your members with no way to sign in. WordPress prints one in three places:
+
+* the comment form, when "Users must be registered and logged in to comment" is ticked (Settings > Discussion): "You must be logged in to post a comment" and "Log in to Reply" link to the login page;
+* the Login/out block, the Meta widget and any theme that calls `wp_loginout()`: the link, and the form's `action` attribute when the block displays the form;
+* on a multisite network open to sign-ups, the registration pages and the message about an address that is already registered.
+
+To keep the address private, leave that comment setting off and remove these blocks. Otherwise, treat the address as public: brute-force lockouts and two-factor still protect the form. The emails WordPress sends (password reset, new account) carry the address too, on purpose, because their recipient needs it.
+
 = Does it slow my site down? =
 
 No. Everything is lazy-loaded and indexed. On a normal login flow the extra SQL cost is under 2 ms.
@@ -289,6 +301,13 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.4 =
+Fixes two-factor sign-in on sites with plain permalinks or installed in a subdirectory, and a false "missing .htaccess" warning after WP-CLI commands. Updating is recommended for every site that uses two-factor authentication with the hidden login address.
+
+* Fixed - With the hidden login address on, an account with two-factor authentication could not sign in on a site that uses plain permalinks or is installed in a subdirectory: the code screen always sent it back to the login form as expired. The verification cookie now covers the address the code screen is served on.
+* Fixed - A WP-CLI command, which carries no web server name, could make Site Health report a missing root .htaccess, even on nginx, which never reads that file. Such a process now concludes nothing. On nginx and IIS, an admin page or a WP-CLI command clears the warning an earlier version left.
+* Changed - New FAQ entry, "Can a visitor still find the hidden login address?": which login links shown in a page reveal it, and how to turn them off.
+
 = 2.11.3 =
 Fixes two regressions introduced in 2.11.0. Updating is recommended for every site that uses "Restrict REST API" with Elementor, or both author options together.
 
@@ -301,16 +320,10 @@ Security release: a plugin that sends anonymous visitors to the login page revea
 * Security - A plugin that redirects an anonymous visitor to wp_login_url() put the hidden address in the redirect: the MCP sign-in (OAuth) of WP Rocket and Imagify gave it away in one request. A redirect that names the hidden address is now withheld from any visitor who does not already hold it, whichever plugin builds it, and the visitor is sent to /wp-login.php, which answers 404. Reported by Romain Allard, thank you.
 * Changed - Visitors who came through the hidden address, signed-in users and visitors who have just entered their password on any login form still reach it. A site that must send every visitor to its login page, such as an intranet with a "force login" plugin, can turn this off with the login_armor_withhold_slug_in_redirect filter, which gives the address to anyone who asks.
 
-= 2.11.1 =
-Security release: an anonymous visitor could obtain the hidden login address through a redirect. Updating is recommended for every site that uses the hidden login address. No setting changes.
-
-* Security - On a site that also answers on a second hostname (www and non-www, an alias domain) without a server redirect, /wp-login.php asked on that hostname redirected to the hidden login address. It now redirects to /wp-login.php on the main hostname, which answers 404. Reported by Romain Allard, thank you.
-* Security - A redirect whose target came from the visitor, such as the redirect_to field of the comment form, turned wp-login.php into the hidden address. A redirect now names it only to a visitor who came through it or is signed in.
-* Security - Safe mode: wp-login.php and the redirect of an anonymous /wp-admin/ no longer show the hidden address. A password reset requested through wp-login.php in safe mode must be completed while safe mode is on.
-* Security - With two-factor authentication on, a crafted password-protected post request sent to wp-login.php was answered with a redirect to the hidden address. It now redirects to /wp-login.php.
-* Changed - A third-party plugin that sends anonymous visitors to a hard-coded /wp-login.php now leaves them on the 404 page. Build login links with wp_login_url(), which still leads to the hidden address.
-
 == Upgrade Notice ==
+
+= 2.11.4 =
+Fixes two-factor sign-in with plain permalinks or a site in a subdirectory, and a false "missing .htaccess" warning after WP-CLI commands.
 
 = 2.11.3 =
 Fixes the display of Elementor sites that use "Restrict REST API", and author archives when slug obfuscation and author enumeration are both on.
