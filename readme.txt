@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.4
+Stable tag: 2.11.5
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -301,6 +301,27 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.5 =
+* Fixed - If no two-factor method is available, you still cannot sign in. A correct password no longer counts towards a lockout for everyone sharing your IP address. Earlier failures still count.
+* Security - When an idle timeout is set, saving in the block editor counts as activity. Background REST reads and real-time collaboration sync do not. After the timeout, you need to sign in again.
+* Security - Login failures and bot trap hits now count across the same IPv6 /64 network. Addresses on the safe list remain exempt from lockouts.
+* Fixed - Visitors with different addresses in standard or local NAT64 ranges no longer share a bot challenge limit. Their login limits stay separate too.
+* Fixed - An IPv4 address reported in IPv6 form now shares its usual limits and matches its IPv4 blocking and proxy rules. Blocking its subnet selects the IPv4 network.
+* Changed - Incidents show when a lockout covers an IPv6 network. An administrator can lift it by selecting any address in that network. WP-CLI also reports the scope of the unblock.
+* Fixed - After a manual unblock, new failures can trigger another lockout immediately.
+* Security - A solved bot challenge can be used only once, even when requests arrive together or the site uses an external object cache.
+* Security - Activity log webhook receivers can now verify the sending time as well as the message. Existing signatures still work.
+* Security - When WordPress uses cURL, Login Armor directs webhook deliveries to the addresses it checked for that destination.
+* Changed - When many application password checks are pending, Login Armor reviews activity across more accounts and passwords in each batch.
+* Changed - Sites behind Sucuri Firewall can now use its visitor IP header after listing their trusted proxies.
+* Security - The brute force settings now flag invalid proxy entries and refuse a new proxy header without a trusted proxy. You can still edit other settings on a site that already has this problem.
+* Fixed - Site Health and settings imports recognise proxies declared in code and explain the risk of a shared lockout when none are trusted.
+* Security - The two-factor screen and security briefing now filter the HTML they display for avatars, security facts and saved AI advice.
+* Changed - WordPress now loads the styles and scripts for setup, two-factor verification and recovery, the bot trap and the lockout page.
+* Fixed - More admin messages, incident durations, activity labels and notifications are available in translation, including French.
+* Changed - Longer admin notices stay on screen for up to 12 seconds so you have time to read them.
+* Changed - Location and breach checks now use their own cache names. The first check after updating may need a fresh lookup.
+
 = 2.11.4 =
 Fixes two-factor sign-in on sites with plain permalinks or installed in a subdirectory, and a false "missing .htaccess" warning after WP-CLI commands. Updating is recommended for every site that uses two-factor authentication with the hidden login address.
 
@@ -314,13 +335,10 @@ Fixes two regressions introduced in 2.11.0. Updating is recommended for every si
 * Fixed - "Restrict REST API" no longer blocks Elementor's own internal requests while a public page is rendered, so global colors and fonts are written into the page CSS again. A site that already stored the shortened CSS files regenerates them once on update. Reported by Romain Allard, thank you.
 * Fixed - With "Obfuscate author slugs" and "Prevent author enumeration" both on, an author archive answered 301 to the home page. It answers 200 again. Probes such as ?author=1 stay redirected.
 
-= 2.11.2 =
-Security release: a plugin that sends anonymous visitors to the login page revealed the hidden login address. Updating is recommended for every site that uses the hidden login address. No setting changes.
-
-* Security - A plugin that redirects an anonymous visitor to wp_login_url() put the hidden address in the redirect: the MCP sign-in (OAuth) of WP Rocket and Imagify gave it away in one request. A redirect that names the hidden address is now withheld from any visitor who does not already hold it, whichever plugin builds it, and the visitor is sent to /wp-login.php, which answers 404. Reported by Romain Allard, thank you.
-* Changed - Visitors who came through the hidden address, signed-in users and visitors who have just entered their password on any login form still reach it. A site that must send every visitor to its login page, such as an intranet with a "force login" plugin, can turn this off with the login_armor_withhold_slug_in_redirect filter, which gives the address to anyone who asks.
-
 == Upgrade Notice ==
+
+= 2.11.5 =
+Security fixes for idle sessions, login limits, bot challenges and webhooks. A correct password no longer counts towards a lockout when no two-factor method is available. Sign-in remains blocked. Recommended for all sites.
 
 = 2.11.4 =
 Fixes two-factor sign-in with plain permalinks or a site in a subdirectory, and a false "missing .htaccess" warning after WP-CLI commands.

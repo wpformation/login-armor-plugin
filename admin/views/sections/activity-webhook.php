@@ -84,6 +84,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<div class="la-field la-field--bounded">
 				<h4 class="la-field__label" id="la-lbl-webhook-secret"><?php esc_html_e( 'Shared Secret', 'login-armor' ); ?></h4>
 				<p class="la-field__desc"><?php esc_html_e( 'Configure this secret on your receiver to verify HMAC-SHA256 signatures via the X-LoginArmor-Signature header.', 'login-armor' ); ?></p>
+				<p class="la-field__desc">
+					<?php
+					printf(
+						/* translators: %d: number of minutes. Do not translate the header names. */
+						esc_html__( 'To check the date of a request too, verify the X-LoginArmor-Signature-V2 header: HMAC-SHA256 of the X-LoginArmor-Timestamp value, a dot, then the raw body. Refuse a date more than %d minutes old.', 'login-armor' ),
+						(int) ( \LoginArmor\ActivityLog\WebhookDispatcher::ANTI_REPLAY_WINDOW / 60 )
+					);
+					?>
+				</p>
 				<div class="la-secret-row">
 					<input
 						type="text"

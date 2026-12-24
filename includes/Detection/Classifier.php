@@ -596,6 +596,7 @@ class Classifier {
 	 * @param string $ip Client IP.
 	 */
 	private function compute_subnet( string $ip ): string {
+		$ip = \LoginArmor\Support\IpRange::unmap( $ip );
 		if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
 			$parts = explode( '.', $ip );
 			if ( 4 === count( $parts ) ) {

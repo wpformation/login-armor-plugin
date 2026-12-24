@@ -27,6 +27,23 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class IpRange {
 
+	/** Préfixes NAT64 binaires, 64:ff9b::/96 et 64:ff9b:1::/48 (RFC 8215). */
+	private const NAT64_WELL_KNOWN = "\x00\x64\xff\x9b\0\0\0\0\0\0\0\0";
+	private const NAT64_LOCAL      = "\x00\x64\xff\x9b\x00\x01";
+
+	/**
+	 * Huit octets communs aux quotas IPv6. Les adresses NAT64 et celles à
+	 * préfixe nul (dont les IPv4 mappées) conservent un compteur individuel.
+	 */
+	public static function rate_prefix( string $ip ): ?string {
+		$packed = false !== filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? inet_pton( $ip ) : false;
+		if ( false === $packed || str_starts_with( $packed, self::NAT64_WELL_KNOWN ) || str_starts_with( $packed, self::NAT64_LOCAL ) ) {
+			return null;
+		}
+		$prefix = substr( $packed, 0, 8 );
+		return str_repeat( "\0", 8 ) === $prefix ? null : $prefix;
+	}
+
 	/**
 	 * The 96-bit IPv6 prefixes that carry an IPv4 address in their last 32
 	 * bits: IPv4-mapped, IPv4-compatible (deprecated) and NAT64.
@@ -37,12 +54,12 @@ final class IpRange {
 		return array(
 			str_repeat( "\0", 10 ) . "\xff\xff",
 			str_repeat( "\0", 12 ),
-			"\x00\x64\xff\x9b" . str_repeat( "\0", 8 ),
+			self::NAT64_WELL_KNOWN,
 		);
 	}
 
 	/** An IPv4-mapped IPv6 address as the IPv4 address it is; anything else unchanged. */
-	private static function unmap( string $ip ): string {
+	public static function unmap( string $ip ): string {
 		$packed = false !== filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? inet_pton( $ip ) : false;
 		if ( false === $packed || substr( $packed, 0, 12 ) !== self::embedded_ipv4_prefixes()[0] ) {
 			return $ip;

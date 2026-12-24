@@ -472,6 +472,31 @@ class Client {
 	 * ------------------------------------------------------------------- */
 
 	/**
+	 * Markup produced by format_markdown() and its helpers.
+	 *
+	 * @return array<string,array<string,bool>>
+	 */
+	public static function allowed_html(): array {
+		return array(
+			'h3'     => array( 'class' => true ),
+			'h4'     => array( 'class' => true ),
+			'hr'     => array( 'class' => true ),
+			'p'      => array(),
+			'ul'     => array( 'class' => true ),
+			'li'     => array(),
+			'strong' => array(),
+			'em'     => array(),
+			'code'   => array(),
+			'table'  => array( 'class' => true ),
+			'thead'  => array(),
+			'tbody'  => array(),
+			'tr'     => array(),
+			'th'     => array(),
+			'td'     => array(),
+		);
+	}
+
+	/**
 	 * Render the small Markdown subset that LLMs emit (headings, bold, italics,
 	 * inline code, bullet lists, horizontal rules) into safe HTML.
 	 *

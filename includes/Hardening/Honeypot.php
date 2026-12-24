@@ -81,7 +81,9 @@ class Honeypot {
 	 * theme strips the inline `style` attribute on the wrapper.
 	 */
 	public static function inject_inline_css(): void {
-		echo '<style>.la-hp-wrap{position:absolute!important;left:-9999px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;}</style>';
+		wp_register_style( 'login-armor-honeypot', false, array(), LOGIN_ARMOR_VERSION );
+		wp_add_inline_style( 'login-armor-honeypot', '.la-hp-wrap{position:absolute!important;left:-9999px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;}' );
+		wp_enqueue_style( 'login-armor-honeypot' );
 	}
 
 	/**
@@ -120,11 +122,11 @@ class Honeypot {
 		add_action( 'woocommerce_lostpassword_form', [ self::class, 'inject_field' ] );
 
 		// Generic frontend fallback for third-party login forms.
-		add_action( 'wp_footer', [ self::class, 'inject_frontend_script' ], 99 );
+		add_action( 'wp_enqueue_scripts', [ self::class, 'inject_frontend_script' ] );
 	}
 
 	/**
-	 * Print a small inline script in wp_footer that injects the honeypot
+	 * Enqueue a small inline script for wp_footer that injects the honeypot
 	 * field into any frontend login/register/lost-password form not already
 	 * covered by a dedicated hook.
 	 *
@@ -145,6 +147,7 @@ class Honeypot {
 			return;
 		}
 
+		self::inject_inline_css();
 		$hp_name = self::field_name();
 
 		// Build the wrapper HTML once on the server so we keep one source of
@@ -155,11 +158,14 @@ class Honeypot {
 		self::inject_field();
 		$wrapper_html = (string) ob_get_clean();
 
-		?>
-<script id="login-armor-honeypot-frontend">
-(function () {
-	var hpName  = <?php echo wp_json_encode( $hp_name ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode() returns a JSON literal safe for inline JS. ?>;
-	var wrapper = <?php echo wp_json_encode( $wrapper_html ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode() returns a JSON literal; $wrapper_html itself is built from esc_attr()/esc_html__() inside inject_field(). ?>;
+		$hp_json      = wp_json_encode( $hp_name, JSON_HEX_TAG );
+		$wrapper_json = wp_json_encode( $wrapper_html, JSON_HEX_TAG );
+		// Plugin Check refuses heredoc (<<<JS) but accepts nowdoc: the two
+		// values are concatenated in front of a nowdoc body.
+		$script = "(function () {\n"
+			. "\tvar hpName  = " . $hp_json . ";\n"
+			. "\tvar wrapper = " . $wrapper_json . ";\n"
+			. <<<'JS'
 
 	function inject() {
 		var forms = document.querySelectorAll( 'form' );
@@ -191,8 +197,10 @@ class Honeypot {
 		inject();
 	}
 })();
-</script>
-		<?php
+JS;
+		wp_register_script( 'login-armor-honeypot-frontend', false, array(), LOGIN_ARMOR_VERSION, true );
+		wp_add_inline_script( 'login-armor-honeypot-frontend', $script );
+		wp_enqueue_script( 'login-armor-honeypot-frontend' );
 	}
 
 	/**
@@ -232,15 +240,16 @@ class Honeypot {
 	 * Persist a honeypot signal and return the recent count for this IP.
 	 */
 	private static function record_hit( string $ip, string $username ): int {
-		if ( ! LoginArmor::is_reliable_client_ip( $ip ) ) {
+		if ( ! LoginArmor::is_reliable_client_ip( $ip ) || LimitLogin::is_whitelisted( $ip ) ) {
 			return 0;
 		}
 		global $wpdb;
+		$scope = LimitLogin::lockout_scope( $ip );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom security event table.
 		$wpdb->insert(
 			$wpdb->prefix . 'login_armor_attempts',
 			array(
-				'ip'           => $ip,
+				'ip'           => $scope,
 				'username'     => sanitize_user( $username ),
 				'attempt_time' => current_time( 'mysql', true ),
 				'status'       => 'honeypot',
@@ -253,7 +262,7 @@ class Honeypot {
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'honeypot' AND attempt_time > %s",
-				$ip,
+				$scope,
 				$since
 			)
 		);
@@ -276,7 +285,8 @@ class Honeypot {
 		}
 
 		global $wpdb;
-		$lock_name = substr( 'login_armor_honeypot_' . md5( $wpdb->prefix . '|' . $ip ), 0, 64 );
+		$scope     = LimitLogin::lockout_scope( $ip );
+		$lock_name = substr( 'login_armor_honeypot_' . md5( $wpdb->prefix . '|' . $scope ), 0, 64 );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory lock serializes the lockout marker.
 		$acquired = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
 		if ( 1 !== $acquired ) {
@@ -291,7 +301,7 @@ class Honeypot {
 			$wpdb->insert(
 				$wpdb->prefix . 'login_armor_attempts',
 				array(
-					'ip'           => $ip,
+					'ip'           => $scope,
 					'username'     => '',
 					'attempt_time' => current_time( 'mysql', true ),
 					'status'       => 'lockout',

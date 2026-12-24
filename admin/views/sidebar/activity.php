@@ -27,10 +27,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 <details class="la-sidebar__section">
 	<summary class="la-sidebar__section-title"><?php esc_html_e( 'Reading the log', 'login-armor' ); ?></summary>
 	<ul class="la-sidebar__list">
-		<li><span class="la-badge la-badge--ok" style="font-size:11px">Created</span>: <?php esc_html_e( 'new content or resource.', 'login-armor' ); ?></li>
-		<li><span class="la-badge la-badge--info" style="font-size:11px">Updated</span>: <?php esc_html_e( 'content or settings modified.', 'login-armor' ); ?></li>
-		<li><span class="la-badge la-badge--warn" style="font-size:11px">Activated</span>: <?php esc_html_e( 'plugin/theme activated or restored.', 'login-armor' ); ?></li>
-		<li><span class="la-badge la-badge--fail" style="font-size:11px">Deleted</span>: <?php esc_html_e( 'permanently removed.', 'login-armor' ); ?></li>
+		<li><span class="la-badge la-badge--ok" style="font-size:11px"><?php esc_html_e( 'Created', 'login-armor' ); ?></span>: <?php esc_html_e( 'new content or resource.', 'login-armor' ); ?></li>
+		<li><span class="la-badge la-badge--info" style="font-size:11px"><?php esc_html_e( 'Updated', 'login-armor' ); ?></span>: <?php esc_html_e( 'content or settings modified.', 'login-armor' ); ?></li>
+		<li><span class="la-badge la-badge--warn" style="font-size:11px"><?php esc_html_e( 'Activated', 'login-armor' ); ?></span>: <?php esc_html_e( 'plugin/theme activated or restored.', 'login-armor' ); ?></li>
+		<li><span class="la-badge la-badge--fail" style="font-size:11px"><?php esc_html_e( 'Deleted', 'login-armor' ); ?></span>: <?php esc_html_e( 'permanently removed.', 'login-armor' ); ?></li>
 	</ul>
 </details>
 

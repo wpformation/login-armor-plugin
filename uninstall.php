@@ -269,10 +269,14 @@ function login_armor_uninstall_site(): void {
 		"DELETE FROM {$wpdb->options} WHERE option_name LIKE 'login_armor_hibp_public_rate_%' OR option_name LIKE 'login_armor_2fa_recovery_claim_%' OR option_name LIKE 'login_armor_2fa_account_failures_%' OR option_name LIKE 'login_armor_2fa_ip_atomic_%' OR option_name LIKE 'login_armor_2fa_totp_step_%'"
 	);
 
-	// V2.5.0 - Bot Challenge per-IP issuance rate-limit counters.
+	// Compteurs d'émission et preuves encore en attente.
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall cleanup.
 	$wpdb->query(
-		"DELETE FROM {$wpdb->options} WHERE option_name LIKE 'login_armor_pow_rl_%'"
+		$wpdb->prepare(
+			"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+			$wpdb->esc_like( 'login_armor_pow_rl_' ) . '%',
+			$wpdb->esc_like( 'login_armor_pow_c_' ) . '%'
+		)
 	);
 
 	// Remove per-user theme preferences (v2.0.0).

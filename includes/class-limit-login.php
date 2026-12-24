@@ -58,6 +58,9 @@ class LimitLogin {
 		'login_armor_2fa_lockout',
 		'login_armor_2fa_ip_lockout',
 		'login_armor_2fa_setup_required',
+		// 2.11.5: enrolled account with no usable method left. Only reached once
+		// WordPress has accepted the password, see TwoFactor::intercept_login().
+		'login_armor_2fa_unavailable',
 		'honeypot_caught',
 		'username_blacklisted',
 		'login_armor_pow_failed',
@@ -288,7 +291,7 @@ class LimitLogin {
 		$wpdb->insert(
 			$wpdb->prefix . 'login_armor_attempts',
 			[
-				'ip'           => $ip,
+				'ip'           => self::lockout_scope( $ip ),
 				'username'     => sanitize_user( $username ),
 				'attempt_time' => current_time( 'mysql', true ),
 				'status'       => 'failed',
@@ -367,7 +370,7 @@ class LimitLogin {
 		}
 
 		$ip = LoginArmor::get_client_ip();
-		if ( ! LoginArmor::is_reliable_client_ip( $ip ) ) {
+		if ( ! LoginArmor::is_reliable_client_ip( $ip ) || self::is_whitelisted( $ip ) ) {
 			return;
 		}
 
@@ -379,9 +382,11 @@ class LimitLogin {
 		// the counter was back to zero.
 		$deleted = 0;
 		$names   = array_unique( array_filter( [ sanitize_user( (string) $user->user_login ), sanitize_user( (string) $user->user_email ) ] ) );
-		foreach ( $names as $name ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time write, no cache layer.
-			$deleted += (int) $wpdb->delete( $wpdb->prefix . 'login_armor_attempts', [ 'ip' => $ip, 'status' => 'failed', 'username' => $name ], [ '%s', '%s', '%s' ] );
+		foreach ( array_unique( [ self::lockout_scope( $ip ), $ip ] ) as $scope ) {
+			foreach ( $names as $name ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time write, no cache layer.
+				$deleted += (int) $wpdb->delete( $wpdb->prefix . 'login_armor_attempts', [ 'ip' => $scope, 'status' => 'failed', 'username' => $name ], [ '%s', '%s', '%s' ] );
+			}
 		}
 
 		/**
@@ -482,7 +487,7 @@ class LimitLogin {
 		$wpdb->insert(
 			$wpdb->prefix . 'login_armor_attempts',
 			[
-				'ip'           => $ip,
+				'ip'           => self::lockout_scope( $ip ),
 				'username'     => '',
 				'attempt_time' => current_time( 'mysql', true ),
 				'status'       => 'lockout',
@@ -570,33 +575,36 @@ class LimitLogin {
 	}
 
 	/**
-	 * Check if an IP address is currently locked out.
-	 *
-	 * @param string $ip IP address.
+	 * Clé de la table des tentatives, également affichée dans les incidents.
+	 * Les autorisations et les journaux conservent toujours l'adresse réelle.
+	 * Une IPv4 reçue en ::ffff:a.b.c.d partage la clé de a.b.c.d.
 	 */
-	public static function is_ip_locked( string $ip ): bool {
-		if ( ! LoginArmor::is_reliable_client_ip( $ip ) ) {
-			return false;
+	public static function lockout_scope( string $ip ): string {
+		$ip     = Support\IpRange::unmap( $ip );
+		$prefix = Support\IpRange::rate_prefix( $ip );
+		if ( null !== $prefix ) {
+			return inet_ntop( $prefix . str_repeat( "\0", 8 ) ) . '/64';
 		}
+		return filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? (string) inet_ntop( inet_pton( $ip ) ) : $ip;
+	}
 
+	/** L'ancienne clé exacte reste valable jusqu'à l'expiration de ses lignes. */
+	private static function last_lockout( string $ip ): ?string {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
-		$last_lockout = $wpdb->get_var(
+		return $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT attempt_time FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'lockout' ORDER BY attempt_time DESC LIMIT 1",
+				"SELECT attempt_time FROM {$wpdb->prefix}login_armor_attempts WHERE (ip = %s OR ip = %s) AND status = 'lockout' ORDER BY attempt_time DESC LIMIT 1",
+				self::lockout_scope( $ip ),
 				$ip
 			)
 		);
+	}
 
-		if ( ! $last_lockout ) {
-			return false;
-		}
-
-		$effective_duration = self::get_effective_lockout_duration( $ip );
-		$lockout_time       = strtotime( $last_lockout . ' UTC' );
-
-		return time() < ( $lockout_time + $effective_duration );
+	/** Vérifie le verrouillage effectif de cette adresse. */
+	public static function is_ip_locked( string $ip ): bool {
+		return self::get_remaining_lockout_seconds( $ip ) > 0;
 	}
 
 	/**
@@ -605,19 +613,16 @@ class LimitLogin {
 	 * @param string $ip IP address.
 	 */
 	public static function get_remaining_lockout_seconds( string $ip ): int {
-		if ( ! LoginArmor::is_reliable_client_ip( $ip ) ) {
+		if ( ! LoginArmor::is_reliable_client_ip( $ip ) || self::is_whitelisted( $ip ) ) {
 			return 0;
 		}
 
-		global $wpdb;
+		return self::remaining_for_key( $ip );
+	}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
-		$last_lockout = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT attempt_time FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'lockout' ORDER BY attempt_time DESC LIMIT 1",
-				$ip
-			)
-		);
+	/** Accepte aussi une clé /64 déjà calculée pour distinguer les anciens verrous. */
+	private static function remaining_for_key( string $ip ): int {
+		$last_lockout = self::last_lockout( $ip );
 
 		if ( ! $last_lockout ) {
 			return 0;
@@ -703,35 +708,17 @@ class LimitLogin {
 	private static function count_recent_failures( string $ip ): int {
 		global $wpdb;
 
-		// Find the most recent lockout time for this IP.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
-		$last_lockout = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT attempt_time FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'lockout' ORDER BY attempt_time DESC LIMIT 1",
-				$ip
-			)
-		);
-
-		if ( $last_lockout ) {
-			// Count failures since the last lockout.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
-			return (int) $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'failed' AND attempt_time > %s",
-					$ip,
-					$last_lockout
-				)
-			);
+		$since = self::last_lockout( $ip );
+		if ( ! $since ) {
+			$valid_duration = (int) get_option( 'login_armor_valid_duration', 24 );
+			$since          = gmdate( 'Y-m-d H:i:s', time() - $valid_duration * HOUR_IN_SECONDS );
 		}
-
-		// No previous lockout: count failures in the valid duration window.
-		$valid_duration = (int) get_option( 'login_armor_valid_duration', 24 );
-		$since          = gmdate( 'Y-m-d H:i:s', time() - $valid_duration * HOUR_IN_SECONDS );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'failed' AND attempt_time > %s",
+				"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE (ip = %s OR ip = %s) AND status = 'failed' AND attempt_time > %s",
+				self::lockout_scope( $ip ),
 				$ip,
 				$since
 			)
@@ -760,7 +747,7 @@ class LimitLogin {
 	 * @return string Option name.
 	 */
 	private static function lockout_claim_key( string $ip ): string {
-		return 'login_armor_lockout_claim_' . substr( hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) ), 0, 32 );
+		return 'login_armor_lockout_claim_' . substr( hash_hmac( 'sha256', self::lockout_scope( $ip ), wp_salt( 'auth' ) ), 0, 32 );
 	}
 
 	/**
@@ -861,7 +848,8 @@ class LimitLogin {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, real-time read, no cache layer.
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status = 'lockout' AND attempt_time > %s",
+				"SELECT COUNT(*) FROM {$wpdb->prefix}login_armor_attempts WHERE (ip = %s OR ip = %s) AND status = 'lockout' AND attempt_time > %s",
+				self::lockout_scope( $ip ),
 				$ip,
 				$since
 			)
@@ -967,12 +955,19 @@ class LimitLogin {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table, manual admin action.
-		return (int) $wpdb->query(
+		$deleted = (int) $wpdb->query(
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->prefix}login_armor_attempts WHERE ip = %s AND status IN ('lockout', 'failed', 'honeypot')",
+				"DELETE FROM {$wpdb->prefix}login_armor_attempts WHERE (ip = %s OR ip = %s) AND status IN ('lockout', 'failed', 'honeypot')",
+				self::lockout_scope( $ip ),
 				$ip
 			)
 		);
+		if ( $deleted > 0 ) {
+			// Une levée manuelle doit aussi permettre un nouveau verrou immédiat.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Même accès direct que claim_lockout().
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::lockout_claim_key( $ip ) ) );
+		}
+		return $deleted;
 	}
 
 	/**
@@ -985,11 +980,15 @@ class LimitLogin {
 	 * ('2001:db8::1::/64'). Fixed in 2.0.5 by deriving groups from the raw
 	 * 16 bytes via bin2hex() so the canonical 8-group expansion is always
 	 * available before we slice the /64 prefix.
+	 *
+	 * An IPv4 address received as ::ffff:a.b.c.d gives its /24: its /64 would
+	 * be 0:0:0:0::/64, which holds every IPv4 visitor of a dual-stack server.
 	 */
 	public static function subnet_of( string $ip ): string {
 		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
 			return '';
 		}
+		$ip = Support\IpRange::unmap( $ip );
 		if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
 			$parts = explode( '.', $ip );
 			return $parts[0] . '.' . $parts[1] . '.' . $parts[2] . '.0/24';
@@ -1091,7 +1090,7 @@ class LimitLogin {
 		}
 		$hits = array();
 		foreach ( self::get_blocked_subnets() as $entry ) {
-			if ( LoginArmor::ip_matches_proxy_entry( $ip, $entry ) ) {
+			if ( LoginArmor::ip_matches_entry( $ip, $entry ) ) {
 				$hits[] = $entry;
 			}
 		}
@@ -1145,7 +1144,7 @@ class LimitLogin {
 			return false;
 		}
 
-		return LoginArmor::ip_matches_proxy_entry( $own, $entry );
+		return LoginArmor::ip_matches_entry( $own, $entry );
 	}
 
 	/**
@@ -1183,15 +1182,17 @@ class LimitLogin {
 	 * incidents UI don't hit the lockout table three times.
 	 *
 	 * @param string $ip IP address.
-	 * @return array{locked:bool, lockout_expires_sec:int, blocked_subnet:?string}
+	 * @return array{locked:bool, lockout_expires_sec:int, lockout_scope:?string, blocked_subnet:?string}
 	 *         - locked: true if a lockout row is active right now.
 	 *         - lockout_expires_sec: seconds until the lockout ends (0 if not locked).
 	 *         - blocked_subnet: the blocked entry that holds the IP, as stored
 	 *           (e.g. "205.147.17.0/24", or an imported "205.147.0.0/16"), else null.
 	 */
 	public static function get_block_status( string $ip ): array {
-		$locked         = self::is_ip_locked( $ip );
-		$expires_sec    = $locked ? self::get_remaining_lockout_seconds( $ip ) : 0;
+		$expires_sec    = self::get_remaining_lockout_seconds( $ip );
+		$locked         = $expires_sec > 0;
+		$scope          = self::lockout_scope( $ip );
+		$shared         = $locked && str_ends_with( $scope, '/64' ) && self::remaining_for_key( $scope ) > 0;
 		$blocked_subnet = null;
 
 		// Audit of 2026-11-16: the entry that really holds the address, not
@@ -1204,6 +1205,7 @@ class LimitLogin {
 		return array(
 			'locked'              => $locked,
 			'lockout_expires_sec' => (int) $expires_sec,
+			'lockout_scope'       => $shared ? $scope : null,
 			'blocked_subnet'      => $blocked_subnet,
 		);
 	}

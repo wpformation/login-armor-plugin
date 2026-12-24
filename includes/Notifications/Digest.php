@@ -355,7 +355,13 @@ final class Digest {
 		}
 
 		if ( ! self::deliver( $data, self::render( $data ) ) ) {
-			Dispatcher::store_error( 'Digest send failed for channel: ' . $channel );
+			Dispatcher::store_error(
+				sprintf(
+					/* translators: %s: Notification channel identifier. */
+					__( 'Digest send failed for channel: %s', 'login-armor' ),
+					$channel
+				)
+			);
 			self::record_failure( $now );
 			return false;
 		}

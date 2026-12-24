@@ -5,10 +5,10 @@
  * Opt-in control over authenticated sessions:
  *
  * - **Idle timeout**: log an account out after a configurable period of
- *   inactivity, measured on page loads and on AJAX actions a person asks
- *   for. Background traffic (heartbeat, live polling) never keeps a session
- *   alive, otherwise an idle tab would never expire, and an expired session
- *   is refused on admin-ajax.php too (audit of 2026-11-16).
+ *   inactivity, measured on page loads, user-initiated AJAX actions and
+ *   REST writes such as editor saves. Background traffic (heartbeat, REST
+ *   reads, live collaboration sync) never keeps a session alive. Expired
+ *   sessions are refused on admin-ajax.php and the REST API too.
  *
  * - **Maximum session lifetime**: cap how long a login cookie stays valid
  *   via the core `auth_cookie_expiration` filter, independent of "remember
@@ -71,6 +71,9 @@ class SessionManager {
 	 */
 	private string $new_login_token = '';
 
+	/** Compte inactif mis hors connexion pendant la résolution de la route. */
+	private int $idle_cookie_user = 0;
+
 	/**
 	 * Constructor. Registers hooks only when the module is enabled.
 	 */
@@ -83,6 +86,9 @@ class SessionManager {
 
 		if ( (int) $settings['idle_timeout_min'] > 0 ) {
 			add_action( 'init', [ $this, 'enforce_idle_timeout' ], 1 );
+			add_action( 'parse_request', [ $this, 'check_routed_page' ], 0 );
+			add_filter( 'rest_authentication_errors', [ $this, 'prepare_rest_cookie' ], 99 );
+			add_filter( 'rest_authentication_errors', [ $this, 'check_rest_idle' ], 101 );
 			// 2.7.8 - a login is activity. set_logged_in_cookie fires on the
 			// password login and on the two-factor login alike.
 			add_action( 'set_logged_in_cookie', [ $this, 'mark_login_activity' ], 10, 6 );
@@ -141,8 +147,8 @@ class SessionManager {
 
 	/**
 	 * Log out an account that has been idle longer than the configured
-	 * window. Runs on `init`, for page loads and for admin-ajax.php alike;
-	 * cron, WP-CLI, REST and XML-RPC are left alone.
+	 * window. Direct scripts and admin-ajax.php run on init. The front
+	 * controller has not resolved REST at this point, even on /wp-json/.
 	 *
 	 * Audit of 2026-11-16. Until then every AJAX request returned before the
 	 * check, so a session past its window stayed usable through
@@ -152,16 +158,77 @@ class SessionManager {
 	 * session is now logged out on AJAX too, and refused without a redirect
 	 * (see refuse_idle_ajax()).
 	 *
-	 * What counts as activity: a page load, and an AJAX action someone asked
-	 * for, since several screens save without reloading (the Login Armor
-	 * settings among them) and an administrator working there must not be
-	 * logged out mid-task. Background traffic never does, or an unattended
-	 * tab would never expire: see PASSIVE_AJAX_ACTIONS. It only starts the
+	 * A page load, an AJAX action someone asked for and a REST write such
+	 * as a block editor save count as activity. check_rest_idle() handles
+	 * cookie-authenticated writes after core checks the nonce. REST reads
+	 * and background traffic never keep an unattended tab alive (see
+	 * PASSIVE_AJAX_ACTIONS and PASSIVE_REST_ROUTES). Passive traffic starts the
 	 * clock when the account has no stamp yet, which is not prolonging it.
 	 * This does not weaken the timeout against someone holding the cookie:
 	 * a page load has always been enough to refresh the stamp.
 	 */
 	public function enforce_idle_timeout(): void {
+		// wp-blog-header.php pose ce témoin avant wp-load.php. Attendre la
+		// route réelle évite de renouveler un cookie REST ou de répondre en HTML.
+		if ( ! empty( $GLOBALS['wp_did_header'] ) && ! is_admin() && ! wp_doing_ajax() ) {
+			// Les autres rappels init et wp_loaded ne doivent pas hériter des
+			// droits d'une session périmée en attendant parse_request.
+			if ( is_user_logged_in() && true === ( $GLOBALS['wp_rest_auth_cookie'] ?? null ) && null === rest_get_authenticated_app_password() ) {
+				$id   = get_current_user_id();
+				$last = (int) get_user_meta( $id, self::META_LAST_ACTIVE, true );
+				if ( self::is_idle( $last, time() ) ) {
+					$this->idle_cookie_user = $id;
+					wp_set_current_user( 0 );
+				}
+			}
+			return;
+		}
+		$this->check_page_idle();
+	}
+
+	/** Avant rest_api_loaded(), une page ordinaire reste une activité. */
+	public function check_routed_page( $wp = null ): void {
+		if ( ! empty( $GLOBALS['wp_did_header'] ) && is_object( $wp ) && empty( $wp->query_vars['rest_route'] ) ) {
+			$this->revalidate_idle_cookie();
+			$this->check_page_idle();
+		}
+	}
+
+	/** Rendre le cookie au vérificateur de nonce du cœur, uniquement sur l'API HTTP. */
+	public function prepare_rest_cookie( $result = null ) {
+		if ( null === $result && wp_is_serving_rest_request() ) {
+			$this->revalidate_idle_cookie();
+		}
+		return $result;
+	}
+
+	/** Ne jamais restaurer une identité à partir du seul identifiant mémorisé. */
+	private function revalidate_idle_cookie(): void {
+		$id = $this->idle_cookie_user;
+		$this->idle_cookie_user = 0;
+		if ( $id > 0 && 0 === get_current_user_id() && wp_validate_auth_cookie( '', 'logged_in' ) === $id ) {
+			wp_set_current_user( $id );
+		}
+	}
+
+	/** Après rest_cookie_check_errors() à 100, sans toucher aux autres authentifications. */
+	public function check_rest_idle( $result = null ) {
+		if ( true !== $result || ! wp_is_serving_rest_request() || true !== ( $GLOBALS['wp_rest_auth_cookie'] ?? null )
+			|| ! is_user_logged_in() || null !== rest_get_authenticated_app_password() ) {
+			return $result;
+		}
+		if ( ! self::expire_if_idle( self::is_passive_rest_request() ) ) {
+			return $result;
+		}
+		return new \WP_Error(
+			'login_armor_idle',
+			__( 'Your session has expired after a period of inactivity. Reload the page and log in again.', 'login-armor' ),
+			[ 'status' => 401 ]
+		);
+	}
+
+	/** Les pages et AJAX conservent leurs réponses respectives. */
+	private function check_page_idle(): void {
 		if ( ! is_user_logged_in() ) {
 			return;
 		}
@@ -172,40 +239,75 @@ class SessionManager {
 			return;
 		}
 
-		$idle = (int) self::get_settings()['idle_timeout_min'] * MINUTE_IN_SECONDS;
-		if ( $idle <= 0 ) {
+		$ajax   = wp_doing_ajax();
+		$action = $ajax ? self::ajax_action() : '';
+		if ( ! self::expire_if_idle( $ajax && self::is_passive_ajax_action( $action ) ) ) {
 			return;
 		}
+		if ( $ajax ) {
+			self::refuse_idle_ajax( $action );
+			return;
+		}
+		wp_safe_redirect( add_query_arg( 'login_armor_idle', '1', wp_login_url() ) );
+		exit;
+	}
 
-		$ajax    = wp_doing_ajax();
-		$action  = $ajax ? self::ajax_action() : '';
+	private static function is_idle( int $last, int $now ): bool {
+		$idle = (int) self::get_settings()['idle_timeout_min'] * MINUTE_IN_SECONDS;
+		return $idle > 0 && $last > 0 && ( $now - $last ) > $idle;
+	}
+
+	/** Horloge commune au compte. Le trafic passif peut uniquement la démarrer. */
+	private static function expire_if_idle( bool $passive ): bool {
+		if ( (int) self::get_settings()['idle_timeout_min'] <= 0 ) {
+			return false;
+		}
 		$user_id = get_current_user_id();
 		$now     = time();
 		$last    = (int) get_user_meta( $user_id, self::META_LAST_ACTIVE, true );
 
-		if ( $last > 0 && ( $now - $last ) > $idle ) {
+		if ( self::is_idle( $last, $now ) ) {
 			// Idle activity is shared by the account, not a browser token. Revoking
 			// only this request would let another stale session recreate the stamp.
 			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
 			delete_user_meta( $user_id, self::META_LAST_ACTIVE );
 			wp_logout();
-			if ( $ajax ) {
-				self::refuse_idle_ajax( $action );
-				return;
-			}
-			wp_safe_redirect( add_query_arg( 'login_armor_idle', '1', wp_login_url() ) );
-			exit;
+			return true;
 		}
 
-		// Background traffic never moves a running clock.
-		if ( $ajax && $last > 0 && self::is_passive_ajax_action( $action ) ) {
-			return;
-		}
-
-		// Throttled activity refresh.
-		if ( $last <= 0 || ( $now - $last ) >= self::ACTIVITY_THROTTLE ) {
+		if ( $last <= 0 || ( ! $passive && ( $now - $last ) >= self::ACTIVITY_THROTTLE ) ) {
 			update_user_meta( $user_id, self::META_LAST_ACTIVE, $now );
 		}
+		return false;
+	}
+
+	/** Background REST writes, filterable through login_armor_idle_passive_rest_routes. */
+	private const PASSIVE_REST_ROUTES = [
+		'/wp-sync/', // Core real-time collaboration.
+	];
+
+	/** Only writes outside background routes count as REST activity. */
+	private static function is_passive_rest_request(): bool {
+		// Match WP_REST_Server::serve_request(): the query override takes precedence.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Core checked the nonce. Only the exact methods below count.
+		$method = $_GET['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? '';
+		if ( ! is_string( $method ) || ! in_array( strtoupper( $method ), [ 'POST', 'PUT', 'PATCH', 'DELETE' ], true ) ) {
+			return true;
+		}
+
+		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
+		/**
+		 * Filters the REST routes that never count as activity for the idle timeout.
+		 *
+		 * @param string[] $routes Case-insensitive route prefixes with a leading slash, e.g. /wp-sync/.
+		 */
+		$passive = (array) apply_filters( 'login_armor_idle_passive_rest_routes', self::PASSIVE_REST_ROUTES );
+		foreach ( $passive as $prefix ) {
+			if ( is_string( $prefix ) && '' !== $prefix && 0 === stripos( $route, $prefix ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

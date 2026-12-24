@@ -297,7 +297,6 @@ class LockoutPage {
 	 * @param string $ip    IP address being served.
 	 */
 	private function render( int $level, string $ip ): void {
-		$accent   = '#E84A2E';
 		$logo_url = plugins_url( 'admin/assets/img/icon-128x128.png', LOGIN_ARMOR_FILE );
 
 		$remaining = 0;
@@ -320,8 +319,9 @@ class LockoutPage {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?php echo $level === 2 ? esc_html__( 'IP blacklisted', 'login-armor' ) : esc_html__( 'Too many failed attempts', 'login-armor' ); ?></title>
-<style>
-:root { --la-accent: <?php echo esc_attr( $accent ); ?>; }
+		<?php
+		$css = <<<'CSS'
+:root { --la-accent: #E84A2E; }
 * { box-sizing: border-box; }
 body {
     margin: 0; padding: 0;
@@ -356,7 +356,18 @@ body {
     margin-top: 8px;
 }
 .la-blacklist { color: var(--la-accent); font-weight: 600; }
-</style>
+CSS;
+		// One path, before and after init. maybe_intercept() runs at
+		// plugins_loaded, where wp_register_style() would call
+		// _doing_it_wrong(); and after init (finish_on_login_failed()),
+		// wp_print_scripts() fires the global wp_print_scripts action, so any
+		// plugin hooked there would write into this minimal 429 document.
+		// The styles object and wp_print_inline_script_tag() fire neither.
+		$styles = wp_styles();
+		$styles->add( 'login-armor-lockout', false, array(), LOGIN_ARMOR_VERSION );
+		$styles->add_inline_style( 'login-armor-lockout', $css );
+		$styles->print_inline_style( 'login-armor-lockout' );
+		?>
 </head>
 <body>
 <main class="la-card" role="main">
@@ -370,8 +381,9 @@ body {
         <div class="la-countdown" data-remaining="<?php echo (int) $remaining; ?>">--:--</div>
     <?php endif; ?>
 </main>
-<?php if ( $level === 1 ) : ?>
-<script>
+		<?php
+		if ( 1 === $level ) {
+			$script = <<<'JS'
 (function () {
     var el = document.querySelector('.la-countdown');
     if (!el) return;
@@ -387,8 +399,10 @@ body {
     tick();
     setInterval(tick, 1000);
 })();
-</script>
-<?php endif; ?>
+JS;
+			wp_print_inline_script_tag( $script );
+		}
+		?>
 </body>
 </html>
 		<?php

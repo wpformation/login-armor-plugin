@@ -155,7 +155,7 @@ final class Registry {
 		// 2.10.0: opt-in syslog lines for fail2ban.
 		$e['login_armor_syslog']           = self::def( 'brute_force', 'syslog', 'bool', array(), false );
 		$e['login_armor_notify_threshold'] = self::def( 'brute_force', 'notify_threshold', 'int', array( 0, 1000 ), 5 );
-		$e['login_armor_ip_method']        = self::def( 'brute_force', 'ip_method', 'enum', array( 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' ), 'REMOTE_ADDR' );
+		$e['login_armor_ip_method']        = self::def( 'brute_force', 'ip_method', 'enum', array( 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_X_SUCURI_CLIENTIP' ), 'REMOTE_ADDR' );
 		$e['login_armor_trusted_proxies']  = self::def( 'brute_force', 'trusted_proxies', 'cidr_list', array(), '', 'option', false, 'normal', 'lines' );
 
 		// Detection & logs. Bounds: ajax_save_detection_settings().

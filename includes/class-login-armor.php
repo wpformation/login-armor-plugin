@@ -2544,12 +2544,26 @@ class LoginArmor {
 	 * recreate the forwarding-header spoofing vulnerability this list closes.
 	 */
 	public static function normalize_trusted_proxies( string $raw ): string {
+		return implode( "\n", self::parse_trusted_proxies( $raw )['valid'] );
+	}
+
+	/**
+	 * Split a trusted-proxy list into the entries kept and the ones refused.
+	 *
+	 * The settings screen names what it refuses: a line pasted from a server
+	 * configuration used to vanish while the save answered that all was well.
+	 *
+	 * @param string $raw One entry per line, or separated by commas.
+	 * @return array{valid:list<string>,invalid:list<string>} Refused entries are as typed, unescaped.
+	 */
+	public static function parse_trusted_proxies( string $raw ): array {
+		$valid   = array();
+		$invalid = array();
 		$entries = preg_split( '/[\r\n,]+/', $raw );
 		if ( ! is_array( $entries ) ) {
-			return '';
+			$entries = array();
 		}
 
-		$valid = array();
 		foreach ( $entries as $entry ) {
 			$entry = trim( $entry );
 			if ( '' === $entry ) {
@@ -2558,6 +2572,8 @@ class LoginArmor {
 			if ( false === strpos( $entry, '/' ) ) {
 				if ( filter_var( $entry, FILTER_VALIDATE_IP ) ) {
 					$valid[] = $entry;
+				} else {
+					$invalid[] = $entry;
 				}
 				continue;
 			}
@@ -2567,17 +2583,22 @@ class LoginArmor {
 			$bits_raw                 = trim( $bits_raw );
 			$packed                   = @inet_pton( $subnet ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Invalid admin input is discarded below.
 			if ( false === $packed || ! ctype_digit( $bits_raw ) ) {
+				$invalid[] = $entry;
 				continue;
 			}
 			$bits     = (int) $bits_raw;
 			$max_bits = strlen( $packed ) * 8;
 			if ( $bits <= 0 || $bits > $max_bits ) {
+				$invalid[] = $entry;
 				continue;
 			}
 			$valid[] = $subnet . '/' . $bits;
 		}
 
-		return implode( "\n", array_values( array_unique( $valid ) ) );
+		return array(
+			'valid'   => array_values( array_unique( $valid ) ),
+			'invalid' => array_values( array_unique( $invalid ) ),
+		);
 	}
 
 	/**
@@ -2623,6 +2644,24 @@ class LoginArmor {
 	}
 
 	/**
+	 * Whether an entry covers an address, in either notation of an IPv4 one.
+	 *
+	 * A dual-stack socket hands PHP an IPv4 peer as ::ffff:a.b.c.d. It is the
+	 * same machine as a.b.c.d, so it matches the IPv4 entry that names it, and
+	 * nothing more: the entries themselves are read as before, and an ordinary
+	 * IPv6 address is never read as IPv4.
+	 */
+	public static function ip_matches_entry( string $ip, string $entry ): bool {
+		if ( self::ip_matches_proxy_entry( $ip, $entry ) ) {
+			return true;
+		}
+		// Activation and the database upgrade run before load_modules().
+		require_once LOGIN_ARMOR_DIR . 'includes/Support/IpRange.php';
+		$ipv4 = Support\IpRange::unmap( $ip );
+		return $ipv4 !== $ip && self::ip_matches_proxy_entry( $ipv4, $entry );
+	}
+
+	/**
 	 * Whether an address is an explicitly trusted immediate proxy.
 	 *
 	 * @param string   $ip      Candidate proxy IP.
@@ -2630,7 +2669,7 @@ class LoginArmor {
 	 */
 	private static function is_trusted_proxy( string $ip, array $entries ): bool {
 		foreach ( $entries as $entry ) {
-			if ( self::ip_matches_proxy_entry( $ip, $entry ) ) {
+			if ( self::ip_matches_entry( $ip, $entry ) ) {
 				return true;
 			}
 		}
@@ -2712,7 +2751,7 @@ class LoginArmor {
 	}
 
 	/** Forwarding headers a reverse proxy adds to the request it relays. */
-	private const FORWARDING_HEADERS = array( 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_CF_CONNECTING_IP', 'HTTP_TRUE_CLIENT_IP' );
+	private const FORWARDING_HEADERS = array( 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_CF_CONNECTING_IP', 'HTTP_TRUE_CLIENT_IP', 'HTTP_X_SUCURI_CLIENTIP' );
 
 	/**
 	 * What a loopback client address means for this request.
@@ -2833,10 +2872,11 @@ class LoginArmor {
 	 *
 	 * @since 2.7.0
 	 *
+	 * @param string|null $raw_trusted List to resolve; the stored one when null.
 	 * @return string[] Exact IP/CIDR entries; empty when nothing is declared.
 	 */
-	private static function trusted_proxy_entries(): array {
-		$raw_trusted = (string) get_option( 'login_armor_trusted_proxies', '' );
+	private static function trusted_proxy_entries( ?string $raw_trusted = null ): array {
+		$raw_trusted = $raw_trusted ?? (string) get_option( 'login_armor_trusted_proxies', '' );
 		/**
 		 * Filters the trusted proxy IP/CIDR list after admin normalization.
 		 *
@@ -2846,6 +2886,19 @@ class LoginArmor {
 		$normalized  = self::normalize_trusted_proxies( $raw_trusted );
 
 		return '' === $normalized ? array() : explode( "\n", $normalized );
+	}
+
+	/**
+	 * Whether at least one trusted proxy would be known with this list.
+	 *
+	 * A site can declare its proxies in code through the
+	 * `login_armor_trusted_proxies` filter and leave the setting empty: it is
+	 * then correctly configured, and nothing may claim or require otherwise.
+	 *
+	 * @param string|null $raw List about to be stored; the stored one when null.
+	 */
+	public static function has_trusted_proxies( ?string $raw = null ): bool {
+		return array() !== self::trusted_proxy_entries( $raw );
 	}
 
 	/**
@@ -2960,22 +3013,6 @@ class LoginArmor {
 	}
 
 	/**
-	 * The one sentence that describes a proxy header nobody vouches for.
-	 *
-	 * Written once, read twice: `Settings\Importer` warns about it when a
-	 * settings file arrives in that state, and the Site Health test reports it
-	 * when the site is already in it. Two copies of this sentence would drift,
-	 * and the copy nobody reads is the one that stays wrong.
-	 *
-	 * No trailing punctuation: the importer appends it to a list of issues,
-	 * Site Health ends a sentence with it.
-	 *
-	 * @since 2.7.0
-	 *
-	 * @param string $method The configured `login_armor_ip_method` value.
-	 * @return string Translated, unescaped.
-	 */
-	/**
 	 * Forget the proof that a test alert arrived, when the destination moves.
 	 *
 	 * `login_armor_notif_last_test_ok` says one thing and one thing only: an
@@ -3042,10 +3079,30 @@ class LoginArmor {
 		delete_option( 'login_armor_notif_last_test_ok' );
 	}
 
+	/**
+	 * The one sentence that describes a proxy header nobody vouches for.
+	 *
+	 * Written once, read twice: `Settings\Importer` warns about it when a
+	 * settings file arrives in that state, and the Site Health test reports it
+	 * when the site is already in it. Two copies of this sentence would drift,
+	 * and the copy nobody reads is the one that stays wrong.
+	 *
+	 * What it says is what get_client_ip() does: without a declared proxy the
+	 * header is ignored, the address of the network peer is used, and lockouts
+	 * keep applying to it.
+	 *
+	 * No trailing punctuation: the importer appends it to a list of issues,
+	 * Site Health ends a sentence with it.
+	 *
+	 * @since 2.7.0
+	 *
+	 * @param string $method The configured `login_armor_ip_method` value.
+	 * @return string Translated, unescaped.
+	 */
 	public static function proxy_identity_warning( string $method ): string {
 		return sprintf(
 			/* translators: %s: IP method name */
-			__( '%s is read from a proxy header but no trusted proxies are listed: lockouts stay paused until you add your proxy addresses', 'login-armor' ),
+			__( '%s is read from a proxy header but no trusted proxies are listed: the header is ignored and all visitors coming through your proxy appear under its address, so one lockout can block every one of them, administrators included, until you add your proxy addresses', 'login-armor' ),
 			$method
 		);
 	}
@@ -3077,7 +3134,9 @@ class LoginArmor {
 		}
 
 		$method  = (string) get_option( 'login_armor_ip_method', 'REMOTE_ADDR' );
-		$allowed = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' );
+		// X-Sucuri-ClientIP: one address, set by the Sucuri Website Firewall,
+		// believed exactly like CF-Connecting-IP, only from a declared proxy.
+		$allowed = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_X_SUCURI_CLIENTIP' );
 		if ( ! in_array( $method, $allowed, true ) ) {
 			self::$client_ip_cache = $peer;
 			return self::$client_ip_cache;

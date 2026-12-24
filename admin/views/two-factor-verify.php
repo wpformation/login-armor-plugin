@@ -55,8 +55,10 @@ $la_2fa_input_label = match ( $la_2fa_method ) {
 	<meta name="robots" content="noindex, nofollow">
 	<?php /* translators: %s: site name */ ?>
 	<title><?php echo esc_html( sprintf( __( 'Verify Your Identity: %s', 'login-armor' ), get_bloginfo( 'name' ) ) ); ?></title>
-	<?php // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Standalone screen outside WP admin chrome; wp_head/wp_footer hooks are not emitted, so enqueue is not possible. ?>
-	<link rel="stylesheet" href="<?php echo esc_url( plugins_url( 'admin/assets/css/two-factor.css', LOGIN_ARMOR_FILE ) ); ?>?ver=<?php echo esc_attr( LOGIN_ARMOR_VERSION ); ?>">
+	<?php
+	wp_register_style( 'login-armor-verify', plugins_url( 'admin/assets/css/two-factor.css', LOGIN_ARMOR_FILE ), array(), LOGIN_ARMOR_VERSION );
+	wp_print_styles( 'login-armor-verify' );
+	?>
 </head>
 <body class="la-2fa-body">
 	<div class="la-2fa-wrap">
@@ -70,7 +72,24 @@ $la_2fa_input_label = match ( $la_2fa_method ) {
 			</div>
 
 			<div class="la-2fa-user">
-				<?php echo get_avatar( $la_2fa_user->ID, 40, '', '', [ 'class' => 'la-2fa-user__avatar' ] ); ?>
+				<?php
+				echo wp_kses(
+					(string) get_avatar( $la_2fa_user->ID, 40, '', '', [ 'class' => 'la-2fa-user__avatar' ] ),
+					array(
+						'img' => array(
+							'alt'           => true,
+							'src'           => true,
+							'srcset'        => true,
+							'class'         => true,
+							'height'        => true,
+							'width'         => true,
+							'loading'       => true,
+							'decoding'      => true,
+							'fetchpriority' => true,
+						),
+					)
+				);
+				?>
 				<span class="la-2fa-user__name"><?php echo esc_html( $la_2fa_user->display_name ); ?></span>
 			</div>
 
@@ -222,7 +241,12 @@ $la_2fa_input_label = match ( $la_2fa_method ) {
 		</p>
 	</div>
 
-	<?php // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- Standalone screen outside WP admin chrome; wp_head/wp_footer hooks are not emitted, so enqueue is not possible. ?>
-	<script src="<?php echo esc_url( plugins_url( 'admin/assets/js/two-factor.js', LOGIN_ARMOR_FILE ) ); ?>?ver=<?php echo esc_attr( LOGIN_ARMOR_VERSION ); ?>"></script>
+	<?php
+	wp_register_script( 'login-armor-verify', plugins_url( 'admin/assets/js/two-factor.js', LOGIN_ARMOR_FILE ), array(), LOGIN_ARMOR_VERSION, true );
+	// do_items() rather than wp_print_scripts(): the latter fires the global
+	// wp_print_scripts action, which would let any hooked plugin write into
+	// this standalone verification screen. Only this handle is printed.
+	wp_scripts()->do_items( array( 'login-armor-verify' ) );
+	?>
 </body>
 </html>

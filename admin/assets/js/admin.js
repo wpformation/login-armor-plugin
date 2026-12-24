@@ -45,6 +45,10 @@
 	// bundle and fmt(tmpl, a, b, …) substitutes %s placeholders in order.
 	const LS = (window.loginArmor && window.loginArmor.strings) || {};
 	function s(key) { return LS[key] || {}; }
+	function uiText(english) {
+		const messages = window.loginArmor && window.loginArmor.toasts;
+		return (messages && Object.prototype.hasOwnProperty.call(messages, english) && messages[english]) || english;
+	}
 	// sprintf-lite: supports %s, %d, and positional %1$s / %2$s / %1$d.
 	function fmt(tmpl, ...args) {
 		var i = 0;
@@ -226,7 +230,7 @@
 
 			function updatePauseVisual() {
 				if (pauseLabel) {
-					pauseLabel.textContent = paused ? 'Resume' : 'Pause';
+					pauseLabel.textContent = paused ? uiText('Resume') : uiText('Pause');
 				}
 				if (pauseIcon) {
 					pauseIcon.innerHTML = paused
@@ -257,13 +261,13 @@
 				} else {
 					btn.disabled = false;
 					if (window.LA && window.LA.toast) {
-						window.LA.toast('Could not skip advice.', 'error');
+						window.LA.toast(uiText('Could not skip advice.'), 'error');
 					}
 				}
 			}).catch(function () {
 				btn.disabled = false;
 				if (window.LA && window.LA.toast) {
-					window.LA.toast('Network error.', 'error');
+					window.LA.toast(uiText('Network error.'), 'error');
 				}
 			});
 		});
@@ -299,11 +303,11 @@
 	}
 
 	function toast(message, kind) {
-		// Translate known (English) toast messages via the PHP-localized map so
-		// they honour the site locale. Unknown/dynamic messages pass through.
-		if (window.loginArmor && window.loginArmor.toasts && window.loginArmor.toasts[message]) {
-			message = window.loginArmor.toasts[message];
-		}
+		// Still looked up here, not only at the call sites: a fallback such as
+		// s('geoip').enableFailed || 'Enable failed.' reaches this function as
+		// raw English, and was translated here before uiText() existed. A
+		// message that is already translated is not a key and passes through.
+		message = uiText(message);
 		const zone = ensureToastZone();
 		const el = document.createElement('div');
 		el.className = 'la-toast la-toast--' + (kind || 'success');
@@ -313,10 +317,12 @@
 			el.style.transition = 'opacity 200ms';
 			el.style.opacity = '0';
 			setTimeout(function () { el.remove(); }, 220);
-		}, 3000);
+			// A sentence that says what to correct needs the time to be read.
+		}, Math.min(12000, Math.max(3000, String(message).length * 50)));
 	}
 
 	window.LA = window.LA || {};
+	// Other bundles (notably two-factor.js) also pass English messages.
 	window.LA.toast = toast;
 
 	// True when a login_armor_save_hardening answer stored the settings but
@@ -328,8 +334,8 @@
 
 	function postAction(actionName, payload) {
 		if (!adminNonce) {
-			toast('Missing nonce, reload the page.', 'error');
-			return Promise.reject(new Error('no-nonce'));
+			toast(uiText('Missing nonce, reload the page.'), 'error');
+			return Promise.reject(new Error(uiText('Missing nonce, reload the page.')));
 		}
 		const body = new URLSearchParams();
 		body.append('action', actionName);
@@ -363,7 +369,7 @@
 			box.disabled = false;
 			box.focus();
 			box.checked = !box.checked;
-			toast('Network error.', 'error');
+			toast(uiText('Network error.'), 'error');
 		});
 	});
 
@@ -371,8 +377,8 @@
 	// for the settings-file upload.
 	function postMultipart(actionName, formData) {
 		if (!adminNonce) {
-			toast('Missing nonce, reload the page.', 'error');
-			return Promise.reject(new Error('no-nonce'));
+			toast(uiText('Missing nonce, reload the page.'), 'error');
+			return Promise.reject(new Error(uiText('Missing nonce, reload the page.')));
 		}
 		formData.append('action', actionName);
 		formData.append('nonce', adminNonce);
@@ -399,10 +405,10 @@
 			// administrator believing the notice is answered until it returns
 			// on the next page, which is the behaviour being fixed.
 			if (!json || !json.success) {
-				toast('Save failed.', 'error');
+				toast(uiText('Save failed.'), 'error');
 			}
 		}).catch(function () {
-			toast('Network error.', 'error');
+			toast(uiText('Network error.'), 'error');
 		});
 	});
 
@@ -508,13 +514,13 @@
 		var successToast;
 		if (act === 'subnet-block') {
 			endpoint = 'login_armor_subnet_block';
-			successToast = 'Subnet blocked.';
+			successToast = uiText('Subnet blocked.');
 		} else if (act === 'subnet-unblock') {
 			endpoint = 'login_armor_subnet_unblock';
-			successToast = 'Subnet removed from blocklist.';
+			successToast = uiText('Subnet removed from blocklist.');
 		} else {
 			endpoint = 'login_armor_ip_unblock_v2';
-			successToast = 'IP unblocked.';
+			successToast = uiText('IP unblocked.');
 		}
 		postAction(endpoint, { ip: ip }).then(function (json) {
 			if (json && json.success) {
@@ -524,11 +530,11 @@
 				btn.disabled = false;
 				// 2.8.0: the server explains a refusal it can name, such as
 				// the administrator's own network, in a translated `notice`.
-				toast((json && json.data && json.data.notice) || 'Action failed.', 'error');
+				toast((json && json.data && json.data.notice) || uiText('Action failed.'), 'error');
 			}
 		}).catch(function () {
 			btn.disabled = false;
-			toast('Network error.', 'error');
+			toast(uiText('Network error.'), 'error');
 		});
 	}
 
@@ -672,11 +678,11 @@
 						toast(msg, 'success');
 						setTimeout(function () { window.location.reload(); }, 900);
 					} else {
-						toast('Action failed.', 'error');
+						toast(uiText('Action failed.'), 'error');
 						laBulkSync();
 					}
 				}).catch(function () {
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 					laBulkSync();
 				});
 			});
@@ -694,15 +700,15 @@
 			const endpoint = action === 'resolve' ? 'login_armor_incident_resolve' : 'login_armor_incident_ignore';
 			postAction(endpoint, { id: id }).then(function (json) {
 				if (json && json.success) {
-					toast('Incident ' + (action === 'resolve' ? 'resolved' : 'ignored') + '.', 'success');
+					toast(fmt(uiText('Incident %s.'), action === 'resolve' ? uiText('resolved') : uiText('ignored')), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Action failed.', 'error');
+					toast(uiText('Action failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -806,14 +812,14 @@
 				navigator.clipboard.writeText(val).then(function () {
 					btn.classList.add('la-lab__btn--copied');
 					var origText = btn.textContent;
-					btn.textContent = 'Copied!';
+					btn.textContent = uiText('Copied!');
 					setTimeout(function() {
 						btn.classList.remove('la-lab__btn--copied');
 						btn.textContent = origText;
 					}, 1500);
-					toast('Copied.', 'success');
+					toast(uiText('Copied.'), 'success');
 				}).catch(function () {
-					toast('Copy failed.', 'error');
+					toast(uiText('Copy failed.'), 'error');
 				});
 			}
 			return;
@@ -837,13 +843,13 @@
 						if (slugInput) { slugInput.value = json.data.slug; }
 						const urlEl = document.querySelector('[data-la-hide-url]');
 						if (urlEl) { laSetHideUrl(urlEl, json.data.url); }
-						toast('Regenerated. This new URL was not emailed: bookmark it now, or use “Email me this URL”.', 'success');
+						toast(uiText('Regenerated. This new URL was not emailed: bookmark it now, or use “Email me this URL”.'), 'success');
 					} else {
-						toast('Regenerate failed.', 'error');
+						toast(uiText('Regenerate failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -866,15 +872,15 @@
 				if (json && json.success) {
 					const urlEl = document.querySelector('[data-la-hide-url]');
 					if (urlEl) { laSetHideUrl(urlEl, json.data.url); }
-					toast('Hide Login settings saved.', 'success');
+					toast(uiText('Hide Login settings saved.'), 'success');
 					if (window._laStickyHide) { window._laStickyHide(); }
 				} else {
-					const msg = (json && json.data && json.data.message) ? json.data.message : 'Save failed.';
+					const msg = (json && json.data && json.data.message) ? json.data.message : uiText('Save failed.');
 					toast(msg, 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -893,7 +899,7 @@
 				postAction('login_armor_regenerate_slug', {}).then(function (regen) {
 					if (!regen || !regen.success) {
 						btn.disabled = false;
-						toast('Reset failed.', 'error');
+						toast(uiText('Reset failed.'), 'error');
 						return;
 					}
 					postAction('login_armor_save_hide_settings', {
@@ -911,17 +917,17 @@
 							if (radio) { radio.checked = true; }
 							const urlInput = document.querySelector('[name="redirect_url"]');
 							if (urlInput) { urlInput.value = ''; }
-							toast('Reset to defaults. New URL emailed to admin.', 'success');
+							toast(uiText('Reset to defaults. New URL emailed to admin.'), 'success');
 						} else {
-							toast('Reset failed.', 'error');
+							toast(uiText('Reset failed.'), 'error');
 						}
 					}).catch(function () {
 						btn.disabled = false;
-						toast('Network error.', 'error');
+						toast(uiText('Network error.'), 'error');
 					});
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -937,18 +943,18 @@
 					send_email: choice.send_email ? '1' : '0'
 				}).then(function (json) {
 					if (json && json.success) {
-						toast('Hide Login enabled.', 'success');
+						toast(uiText('Hide Login enabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
 						var msg = (json && json.data && json.data.message)
 							? json.data.message
-							: 'Enable failed.';
+							: uiText('Enable failed.');
 						toast(msg, 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -967,15 +973,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_hide', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Hide Login disabled.', 'success');
+						toast(uiText('Hide Login disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -984,19 +990,19 @@
 		if (action === 'hide-email') {
 			const originalText = btn.textContent;
 			btn.disabled = true;
-			btn.textContent = 'Sending...';
+			btn.textContent = uiText('Sending...');
 			postAction('login_armor_email_slug', {}).then(function (json) {
 				btn.disabled = false;
 				btn.textContent = originalText;
 				if (json && json.success) {
-					toast('Email sent to ' + (json.data && json.data.to ? json.data.to : 'admin'), 'success');
+					toast(fmt(uiText('Email sent to %s'), json.data && json.data.to ? json.data.to : uiText('admin')), 'success');
 				} else {
-					toast('Email failed.', 'error');
+					toast(uiText('Email failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
 				btn.textContent = originalText;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1028,9 +1034,9 @@
 					// the .htaccess file answers success with applied === false
 					// and the reason. The toast used to say "saved" anyway.
 					if (hardeningNotApplied(json)) {
-						toast(json.data.message || 'Hardening settings saved, but not applied.', 'error');
+						toast(json.data.message || uiText('Hardening settings saved, but not applied.'), 'error');
 					} else {
-						toast('Hardening settings saved.', 'success');
+						toast(uiText('Hardening settings saved.'), 'success');
 					}
 					if (updateHardeningScoreGlobal) { updateHardeningScoreGlobal(); }
 					if (window._laStickyHide) { window._laStickyHide(); }
@@ -1040,7 +1046,7 @@
 					// The server message is already localized; show it, and put
 					// the toggle back where the database actually left it.
 					var hardErr = (json && json.data) || {};
-					toast(hardErr.message || 'Save failed.', 'error');
+					toast(hardErr.message || uiText('Save failed.'), 'error');
 					if (hardErr.code === 'force_https_insecure') {
 						var fhBox = hardeningForm.querySelector('input[name="force_https"]');
 						if (fhBox) {
@@ -1051,7 +1057,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1078,15 +1084,15 @@
 				btn.disabled = true;
 				postAction('login_armor_enable_limit', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Brute force protection enabled.', 'success');
+						toast(uiText('Brute force protection enabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Enable failed.', 'error');
+						toast(uiText('Enable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1105,15 +1111,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_limit', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Brute force protection disabled.', 'success');
+						toast(uiText('Brute force protection disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1133,14 +1139,14 @@
 							textarea.value = json.data.ip;
 						}
 						if (typeof window._laStickyShow === 'function') { window._laStickyShow(); }
-						toast('IP ' + json.data.ip + ' added.', 'success');
+						toast(fmt(uiText('IP %s added.'), json.data.ip), 'success');
 					}
 				} else {
-					toast('Could not detect IP.', 'error');
+					toast(uiText('Could not detect IP.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1159,7 +1165,7 @@
 					if (typeof window._laUpdateLimitSummary === 'function') { window._laUpdateLimitSummary(); }
 					if (typeof window._laStickyShow === 'function') { window._laStickyShow(); }
 				}
-				toast(action === 'limit-recommend' ? 'Recommended values applied.' : 'Defaults restored.', 'success');
+				toast(action === 'limit-recommend' ? uiText('Recommended values applied.') : uiText('Defaults restored.'), 'success');
 			};
 			if (action === 'limit-reset') {
 				var lr = s('limitReset');
@@ -1182,15 +1188,15 @@
 			btn.disabled = true;
 			postAction('login_armor_enable_detection', {}).then(function (json) {
 				if (json && json.success) {
-					toast('Detection & logs enabled.', 'success');
+					toast(uiText('Detection & logs enabled.'), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Enable failed.', 'error');
+					toast(uiText('Enable failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1208,15 +1214,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_detection', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Detection & logs disabled.', 'success');
+						toast(uiText('Detection & logs disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1239,13 +1245,13 @@
 				postAction('login_armor_purge_logs_manual', {}).then(function (json) {
 					btn.disabled = false;
 					if (json && json.success) {
-						toast('Purged ' + (json.data.deleted || 0) + ' old records.', 'success');
+						toast(fmt(uiText('Purged %s old records.'), json.data.deleted || 0), 'success');
 					} else {
-						toast('Purge failed.', 'error');
+						toast(uiText('Purge failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1267,14 +1273,14 @@
 				postAction('login_armor_reset_detection_data', {}).then(function (json) {
 					btn.disabled = false;
 					if (json && json.success && json.data && json.data.deleted) {
-						toast('Reset OK: ' + json.data.deleted.total + ' rows removed.', 'success');
+						toast(fmt(uiText('Reset OK: %s rows removed.'), json.data.deleted.total), 'success');
 						setTimeout(function () { window.location.reload(); }, 800);
 					} else {
-						toast('Reset failed.', 'error');
+						toast(uiText('Reset failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1286,15 +1292,15 @@
 			btn.disabled = true;
 			postAction('login_armor_enable_activity', {}).then(function (json) {
 				if (json && json.success) {
-					toast('Activity logging enabled.', 'success');
+					toast(uiText('Activity logging enabled.'), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Enable failed.', 'error');
+					toast(uiText('Enable failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1312,15 +1318,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_activity', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Activity logging disabled.', 'success');
+						toast(uiText('Activity logging disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1345,13 +1351,13 @@
 				postAction('login_armor_purge_activity', {}).then(function (json) {
 					btn.disabled = false;
 					if (json && json.success) {
-						toast('Purged ' + (json.data.deleted || 0) + ' old activity records.', 'success');
+						toast(fmt(uiText('Purged %s old activity records.'), json.data.deleted || 0), 'success');
 					} else {
-						toast('Purge failed.', 'error');
+						toast(uiText('Purge failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1373,14 +1379,14 @@
 				postAction('login_armor_reset_activity_data', {}).then(function (json) {
 					btn.disabled = false;
 					if (json && json.success) {
-						toast('Reset OK: ' + (json.data.deleted || 0) + ' activity rows removed.', 'success');
+						toast(fmt(uiText('Reset OK: %s activity rows removed.'), json.data.deleted || 0), 'success');
 						setTimeout(function () { window.location.reload(); }, 800);
 					} else {
-						toast('Reset failed.', 'error');
+						toast(uiText('Reset failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1392,15 +1398,15 @@
 			btn.disabled = true;
 			postAction('login_armor_enable_2fa', {}).then(function (json) {
 				if (json && json.success) {
-					toast('Two-factor authentication enabled.', 'success');
+					toast(uiText('Two-factor authentication enabled.'), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Enable failed.', 'error');
+					toast(uiText('Enable failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1418,15 +1424,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_2fa', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Two-factor authentication disabled.', 'success');
+						toast(uiText('Two-factor authentication disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1440,15 +1446,15 @@
 				btn.disabled = false;
 				if (json && json.success) {
 					if (resultEl) { resultEl.textContent = json.data.message; resultEl.className = 'la-notif-test-result la-notif-test-result--ok'; }
-					toast('Test notification sent.', 'success');
+					toast(uiText('Test notification sent.'), 'success');
 				} else {
-					var msg = (json && json.data && json.data.message) ? json.data.message : 'Test failed.';
+					var msg = (json && json.data && json.data.message) ? json.data.message : uiText('Test failed.');
 					if (resultEl) { resultEl.textContent = msg; resultEl.className = 'la-notif-test-result la-notif-test-result--err'; }
 					toast(msg, 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1457,15 +1463,15 @@
 			btn.disabled = true;
 			postAction('login_armor_enable_notifications', {}).then(function (json) {
 				if (json && json.success) {
-					toast('Notifications enabled: defaulting to Email. Configure channel below.', 'success');
+					toast(uiText('Notifications enabled: defaulting to Email. Configure channel below.'), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Enable failed.', 'error');
+					toast(uiText('Enable failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1483,15 +1489,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_notifications', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Notifications disabled.', 'success');
+						toast(uiText('Notifications disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1503,15 +1509,15 @@
 			btn.disabled = true;
 			postAction('login_armor_enable_login_headers', {}).then(function (json) {
 				if (json && json.success) {
-					toast('Login headers enabled.', 'success');
+					toast(uiText('Login headers enabled.'), 'success');
 					setTimeout(function () { window.location.reload(); }, 600);
 				} else {
 					btn.disabled = false;
-					toast('Enable failed.', 'error');
+					toast(uiText('Enable failed.'), 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1529,15 +1535,15 @@
 				btn.disabled = true;
 				postAction('login_armor_disable_login_headers', {}).then(function (json) {
 					if (json && json.success) {
-						toast('Login headers disabled.', 'success');
+						toast(uiText('Login headers disabled.'), 'success');
 						setTimeout(function () { window.location.reload(); }, 600);
 					} else {
 						btn.disabled = false;
-						toast('Disable failed.', 'error');
+						toast(uiText('Disable failed.'), 'error');
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1561,8 +1567,8 @@
 			}).then(function (json) {
 				btn.disabled = false;
 				if (json && json.success) {
-					toast('Login headers saved.', 'success');
-					if (hint) { hint.textContent = 'Saved.'; hint.className = 'la-save-hint la-save-hint--ok'; }
+					toast(uiText('Login headers saved.'), 'success');
+					if (hint) { hint.textContent = uiText('Saved.'); hint.className = 'la-save-hint la-save-hint--ok'; }
 					// Refresh the preview block with the new computed headers.
 					var previewEl = document.querySelector('[data-la-headers-preview]');
 					if (previewEl && json.data && json.data.preview) {
@@ -1581,13 +1587,13 @@
 						previewEl.innerHTML = html;
 					}
 				} else {
-					var msg = (json && json.data && json.data.message) ? json.data.message : 'Save failed.';
+					var msg = (json && json.data && json.data.message) ? json.data.message : uiText('Save failed.');
 					if (hint) { hint.textContent = msg; hint.className = 'la-save-hint la-save-hint--err'; }
 					toast(msg, 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1612,7 +1618,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1638,7 +1644,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1658,7 +1664,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1684,7 +1690,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1704,7 +1710,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1730,7 +1736,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1748,7 +1754,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1767,7 +1773,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1793,7 +1799,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1817,7 +1823,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1843,7 +1849,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1863,7 +1869,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1889,7 +1895,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1909,7 +1915,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1935,7 +1941,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -1955,14 +1961,14 @@
 							fwTa.value = json.data.ip;
 						}
 						if (typeof window._laStickyShow === 'function') { window._laStickyShow(); }
-						toast(s('firewall').ipAdded || ('IP ' + json.data.ip + ' added.'), 'success');
+						toast(s('firewall').ipAdded || fmt(uiText('IP %s added.'), json.data.ip), 'success');
 					}
 				} else {
 					toast(s('firewall').ipDetectFailed || 'Could not detect IP.', 'error');
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -1990,7 +1996,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -2042,7 +2048,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			};
 			reader.readAsText(file);
@@ -2080,7 +2086,7 @@
 					}
 				}).catch(function () {
 					btn.disabled = false;
-					toast('Network error.', 'error');
+					toast(uiText('Network error.'), 'error');
 				});
 			});
 			return;
@@ -2380,10 +2386,17 @@
 					for (var na = 0; na < results.length; na++) {
 						if (hardeningNotApplied(results[na])) { notApplied = results[na]; break; }
 					}
+					// Saved, with something the administrator still has to fix.
+					var saveWarning = '';
+					for (var sw = 0; sw < results.length; sw++) {
+						if (results[sw].data && results[sw].data.warning) { saveWarning = results[sw].data.warning; break; }
+					}
 					if (notApplied) {
-						toast(notApplied.data.message || 'Hardening settings saved, but not applied.', 'error');
+						toast(notApplied.data.message || uiText('Hardening settings saved, but not applied.'), 'error');
+					} else if (saveWarning) {
+						toast(saveWarning, 'warning');
 					} else {
-						toast('All changes saved.', 'success');
+						toast(uiText('All changes saved.'), 'success');
 					}
 					if (updateHardeningScoreGlobal) { updateHardeningScoreGlobal(); }
 					if (window._laStickyHide) { window._laStickyHide(); }
@@ -2400,7 +2413,7 @@
 					}
 				} else {
 					// Extract error message from first failed result
-					var errMsg = 'Some settings failed to save.';
+					var errMsg = uiText('Some settings failed to save.');
 					for (var i = 0; i < results.length; i++) {
 						if (results[i] && !results[i].success && results[i].data && results[i].data.message) {
 							errMsg = results[i].data.message;
@@ -2423,7 +2436,7 @@
 				}
 			}).catch(function () {
 				btn.disabled = false;
-				toast('Network error.', 'error');
+				toast(uiText('Network error.'), 'error');
 			});
 			return;
 		}
@@ -2624,11 +2637,11 @@
 					if (warnCnt) { warnCnt.textContent = String(matches.length); }
 					if (warnLst) { warnLst.textContent = matches.join(', '); }
 					if (window.LA && window.LA.toast) {
-						window.LA.toast('Saved', 'success');
+						window.LA.toast(uiText('Saved'), 'success');
 					}
 				}).catch(function () {
 					if (window.LA && window.LA.toast) {
-						window.LA.toast('Network error.', 'error');
+						window.LA.toast(uiText('Network error.'), 'error');
 					}
 				});
 			}, 500);
@@ -2701,11 +2714,11 @@
 						input.value = json.data.normalized;
 					}
 					if (window.LA && window.LA.toast) {
-						window.LA.toast('Saved', 'success');
+						window.LA.toast(uiText('Saved'), 'success');
 					}
 				}).catch(function () {
 					if (window.LA && window.LA.toast) {
-						window.LA.toast('Network error.', 'error');
+						window.LA.toast(uiText('Network error.'), 'error');
 					}
 				});
 			}, 500);
@@ -3442,7 +3455,7 @@
 					if (data && data.success && data.data) {
 						// Result span shows the raw status only; toast uses the localized template.
 						var statusStr = 'HTTP ' + data.data.http_status;
-						var msg = statusStr + ' OK';
+						var msg = fmt(uiText('HTTP %s OK'), data.data.http_status);
 						if (resultEl) { resultEl.textContent = msg; }
 						var template = WEBHOOK_L10N.test_delivered || 'Test event delivered: %s';
 						toast(fmt(template, statusStr), 'success');

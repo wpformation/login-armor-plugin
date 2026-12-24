@@ -84,7 +84,7 @@ final class PowChallenge {
 	/** Hidden field carrying the solved counter. */
 	public const FIELD_SOLUTION = 'la_pow_s';
 
-	/** Transient prefix for issued challenges (single-use). */
+	/** Préfixe des preuves à usage unique, hors cache d'objets. */
 	public const CHALLENGE_PREFIX = 'login_armor_pow_c_';
 
 	/** Challenge lifetime in seconds. The JS refreshes well before expiry. */
@@ -324,20 +324,27 @@ final class PowChallenge {
 	 * Issue a fresh single-use challenge and persist its server-side record.
 	 *
 	 * @param int|null $bits Difficulty override (tests); null = configured.
-	 * @return array{nonce:string,bits:int}
+	 * @return array{nonce:string,bits:int}|array{} Vide si l'enregistrement échoue.
 	 */
 	public static function issue_challenge( ?int $bits = null ): array {
+		global $wpdb;
+
 		$bits  = null === $bits ? self::get_difficulty_bits() : max( 1, min( 24, $bits ) );
 		$nonce = bin2hex( random_bytes( 16 ) );
 
-		set_transient(
-			self::challenge_key( $nonce ),
-			array(
-				'ip'   => self::ip_fingerprint( LoginArmor::get_client_ip() ),
-				'bits' => $bits,
-			),
-			self::CHALLENGE_TTL
+		// Une seule autorité pour tous les processus, même avec Redis ou Memcached.
+		$value = ( time() + self::CHALLENGE_TTL ) . '|' . $bits . '|' . self::ip_fingerprint( LoginArmor::get_client_ip() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Ligne unique, non autoloadée.
+		$inserted = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+				self::challenge_key( $nonce ),
+				$value
+			)
 		);
+		if ( 1 !== $inserted ) {
+			return [];
+		}
 
 		return array(
 			'nonce' => $nonce,
@@ -360,7 +367,11 @@ final class PowChallenge {
 		}
 
 		nocache_headers();
-		wp_send_json_success( self::issue_challenge() );
+		$challenge = self::issue_challenge();
+		if ( [] === $challenge ) {
+			wp_send_json_error( array( 'message' => 'challenge_unavailable' ), 503 );
+		}
+		wp_send_json_success( $challenge );
 	}
 
 	// ------------------------------------------------------------------
@@ -525,11 +536,8 @@ final class PowChallenge {
 			return 'invalid';
 		}
 
-		$key    = self::challenge_key( $nonce );
-		$record = get_transient( $key );
-		delete_transient( $key ); // Consume first: single-use.
-
-		if ( ! is_array( $record ) || ! isset( $record['ip'], $record['bits'] ) ) {
+		$record = self::consume_challenge( $nonce );
+		if ( null === $record ) {
 			return 'invalid'; // Expired, replayed, or forged.
 		}
 
@@ -592,14 +600,44 @@ final class PowChallenge {
 	// Internals
 	// ------------------------------------------------------------------
 
-	/** Transient key for a challenge nonce (the nonce never hits the DB in clear). */
+	/**
+	 * Seul le processus qui supprime exactement la ligne lue peut la vérifier.
+	 * Le contrôle de durée s'applique même si le cron ne s'est pas exécuté.
+	 *
+	 * @return array{ip:string,bits:int}|null
+	 */
+	private static function consume_challenge( string $nonce ): ?array {
+		global $wpdb;
+
+		$key = self::challenge_key( $nonce );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Ne jamais servir de copie en cache.
+		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $key ) );
+		if ( ! is_string( $value ) || '' === $value ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Le nombre de lignes supprimées arbitre les requêtes simultanées.
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", $key, $value ) );
+		if ( 1 !== $deleted || ! preg_match( '/^([0-9]+)\|([0-9]{1,2})\|([a-f0-9]{64})$/D', $value, $parts ) ) {
+			return null;
+		}
+		$bits = (int) $parts[2];
+		if ( (int) $parts[1] <= time() || $bits < 1 || $bits > 24 ) {
+			return null;
+		}
+		return [
+			'bits' => $bits,
+			'ip'   => $parts[3],
+		];
+	}
+
+	/** Clé de la preuve. Le nonce ne figure jamais en clair dans la base. */
 	private static function challenge_key( string $nonce ): string {
 		return self::CHALLENGE_PREFIX . hash( 'sha256', $nonce );
 	}
 
 	/** Non-reversible IP fingerprint stored alongside the challenge. */
 	private static function ip_fingerprint( string $ip ): string {
-		return hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) );
+		return hash_hmac( 'sha256', Support\IpRange::unmap( $ip ), wp_salt( 'auth' ) );
 	}
 
 	/**
@@ -609,12 +647,13 @@ final class PowChallenge {
 	 * counted per exact address, rotating addresses inside it reset the
 	 * quota at every request. Not for an address whose first 64 bits are
 	 * zero (::ffff:a.b.c.d and the like): every IPv4 client mapped that way
-	 * would share one counter.
+	 * would share one counter. It shares the one of a.b.c.d instead.
 	 */
 	private static function rate_key( string $ip ): string {
-		$packed = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A non-IP keeps its own counter, as before.
-		if ( false !== $packed && 16 === strlen( $packed ) && str_repeat( "\0", 8 ) !== substr( $packed, 0, 8 ) ) {
-			$ip = bin2hex( substr( $packed, 0, 8 ) ) . '::/64';
+		$ip     = Support\IpRange::unmap( $ip );
+		$prefix = Support\IpRange::rate_prefix( $ip );
+		if ( null !== $prefix ) {
+			$ip = bin2hex( $prefix ) . '::/64';
 		}
 		return self::RATE_PREFIX . substr( hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) ), 0, 32 );
 	}
@@ -653,7 +692,7 @@ final class PowChallenge {
 		do_action( 'login_armor_incident_created', $incident, true );
 	}
 
-	/** Remove expired issuance rate-limit counter rows (cron maintenance). */
+	/** Purge des compteurs d'émission et des preuves non utilisées. */
 	public static function purge_rate_counters(): int {
 		global $wpdb;
 		$cutoff = time() - self::RATE_WINDOW;
@@ -670,7 +709,15 @@ final class PowChallenge {
 		if ( $deleted > 0 ) {
 			wp_cache_flush_group( 'options' );
 		}
-		return $deleted;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Les preuves portent leur propre échéance.
+		return $deleted + (int) $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s
+				AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) <= %d",
+				$wpdb->esc_like( self::CHALLENGE_PREFIX ) . '%',
+				time()
+			)
+		);
 	}
 
 	/** Read a plugin-owned fixed-window counter directly from the database. */

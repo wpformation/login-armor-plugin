@@ -593,7 +593,7 @@ class TwoFactor {
 
 	/** Non-reversible option key for a reliable client IP counter. */
 	private static function ip_failure_key( string $ip ): string {
-		return self::ATOMIC_IP_FAILURES_PREFIX . substr( hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) ), 0, 32 );
+		return self::ATOMIC_IP_FAILURES_PREFIX . substr( hash_hmac( 'sha256', \LoginArmor\Support\IpRange::unmap( $ip ), wp_salt( 'auth' ) ), 0, 32 );
 	}
 
 	/** Non-reversible option key for the last accepted TOTP step. */

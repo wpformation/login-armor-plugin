@@ -106,8 +106,7 @@ switch ( $la_ai_context ) {
 	if ( $la_ai_is_posture ) {
 		// Deterministic facts (incidents, activity, hardening, site health):
 		// always shown so the environment/health is visible with or without AI.
-		// Already-escaped HTML built by facts_html() (every value esc_html'd).
-		echo \LoginArmor\AI\PostureAdvisor::facts_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo wp_kses( \LoginArmor\AI\PostureAdvisor::facts_html(), \LoginArmor\AI\PostureAdvisor::allowed_html() );
 	}
 	?>
 
@@ -163,10 +162,7 @@ switch ( $la_ai_context ) {
 		<div class="la-ai-panel__result" data-la-ai-result <?php echo null !== $la_ai_stored ? '' : 'hidden'; ?>>
 			<?php
 			if ( null !== $la_ai_stored ) {
-				// Built by Client::format_markdown(), which esc_html's every line
-				// before injecting its own tags: already safe, escaping it again
-				// would print the markup instead of rendering it.
-				echo $la_ai_stored['html']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo wp_kses( $la_ai_stored['html'], \LoginArmor\AI\Client::allowed_html() );
 			}
 			?>
 		</div>
