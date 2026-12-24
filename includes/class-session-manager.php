@@ -147,8 +147,9 @@ class SessionManager {
 
 	/**
 	 * Log out an account that has been idle longer than the configured
-	 * window. Direct scripts and admin-ajax.php run on init. The front
-	 * controller has not resolved REST at this point, even on /wp-json/.
+	 * window. Direct scripts, admin-ajax.php and the hidden login address run
+	 * on init. For the other requests, the front controller has not resolved
+	 * REST at this point, even on /wp-json/.
 	 *
 	 * Audit of 2026-11-16. Until then every AJAX request returned before the
 	 * check, so a session past its window stayed usable through
@@ -170,7 +171,9 @@ class SessionManager {
 	public function enforce_idle_timeout(): void {
 		// wp-blog-header.php pose ce témoin avant wp-load.php. Attendre la
 		// route réelle évite de renouveler un cookie REST ou de répondre en HTML.
-		if ( ! empty( $GLOBALS['wp_did_header'] ) && ! is_admin() && ! wp_doing_ajax() ) {
+		// HideLogin sert l'adresse masquée dès wp_loaded, sans parse_request :
+		// elle se contrôle ici, comme un accès direct à wp-login.php.
+		if ( ! empty( $GLOBALS['wp_did_header'] ) && ! is_admin() && ! wp_doing_ajax() && 'wp-login.php' !== ( $GLOBALS['pagenow'] ?? '' ) ) {
 			// Les autres rappels init et wp_loaded ne doivent pas hériter des
 			// droits d'une session périmée en attendant parse_request.
 			if ( is_user_logged_in() && true === ( $GLOBALS['wp_rest_auth_cookie'] ?? null ) && null === rest_get_authenticated_app_password() ) {
