@@ -4,7 +4,7 @@ Donate link: https://wpformation.com
 Tags: login security, hide login, brute force, limit login, activity log
 Requires at least: 6.8
 Tested up to: 7.2
-Stable tag: 2.11.5
+Stable tag: 2.11.6
 Requires PHP: 8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -301,6 +301,12 @@ IP Geolocation sends public IP addresses recorded in the login log or in an inci
 
 The three most recent releases are summarised here, because wordpress.org shows at most 5000 characters and silently truncates the rest. The complete history, with the reasoning behind each fix, is in CHANGELOG.md in the plugin's repository.
 
+= 2.11.6 =
+Restores the idle timeout at the hidden login address. Updating is recommended for every site that uses both.
+
+* Security - When an idle timeout is set, opening the hidden login address no longer lets an expired session carry on. You need to sign in again.
+* Fixed - Signing out through the hidden login address after the timeout now ends the account's sessions.
+
 = 2.11.5 =
 * Fixed - If no two-factor method is available, you still cannot sign in. A correct password no longer counts towards a lockout for everyone sharing your IP address. Earlier failures still count.
 * Security - When an idle timeout is set, saving in the block editor counts as activity. Background REST reads and real-time collaboration sync do not. After the timeout, you need to sign in again.
@@ -329,13 +335,10 @@ Fixes two-factor sign-in on sites with plain permalinks or installed in a subdir
 * Fixed - A WP-CLI command, which carries no web server name, could make Site Health report a missing root .htaccess, even on nginx, which never reads that file. Such a process now concludes nothing. On nginx and IIS, an admin page or a WP-CLI command clears the warning an earlier version left.
 * Changed - New FAQ entry, "Can a visitor still find the hidden login address?": which login links shown in a page reveal it, and how to turn them off.
 
-= 2.11.3 =
-Fixes two regressions introduced in 2.11.0. Updating is recommended for every site that uses "Restrict REST API" with Elementor, or both author options together.
-
-* Fixed - "Restrict REST API" no longer blocks Elementor's own internal requests while a public page is rendered, so global colors and fonts are written into the page CSS again. A site that already stored the shortened CSS files regenerates them once on update. Reported by Romain Allard, thank you.
-* Fixed - With "Obfuscate author slugs" and "Prevent author enumeration" both on, an author archive answered 301 to the home page. It answers 200 again. Probes such as ?author=1 stay redirected.
-
 == Upgrade Notice ==
+
+= 2.11.6 =
+Restores the idle timeout at the hidden login address: an expired session could carry on there in 2.11.5. Recommended for every site that uses both.
 
 = 2.11.5 =
 Security fixes for idle sessions, login limits, bot challenges and webhooks. A correct password no longer counts towards a lockout when no two-factor method is available. Sign-in remains blocked. Recommended for all sites.

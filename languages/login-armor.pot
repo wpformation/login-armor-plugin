@@ -8366,8 +8366,8 @@ msgstr ""
 msgid "Enable %s →"
 msgstr ""
 
-#: includes/class-session-manager.php:225
-#: includes/class-session-manager.php:373
+#: includes/class-session-manager.php:228
+#: includes/class-session-manager.php:376
 msgid "Your session has expired after a period of inactivity. Reload the page and log in again."
 msgstr ""
 
