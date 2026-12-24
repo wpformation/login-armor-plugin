@@ -337,6 +337,43 @@ class Admin {
 			true
 		);
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing flag, as in render_page().
+		if ( isset( $_GET['la-onboarding'] ) ) {
+			wp_enqueue_style(
+				'login-armor-onboarding',
+				LOGIN_ARMOR_URL . 'admin/assets/css/onboarding.css',
+				[ 'login-armor-admin' ],
+				LOGIN_ARMOR_VERSION
+			);
+			wp_enqueue_script(
+				'login-armor-onboarding',
+				LOGIN_ARMOR_URL . 'admin/assets/js/onboarding.js',
+				[],
+				LOGIN_ARMOR_VERSION,
+				true
+			);
+			wp_localize_script(
+				'login-armor-onboarding',
+				'login_armor_onboarding',
+				[
+					'ajaxUrl'  => admin_url( 'admin-ajax.php' ),
+					'nonce'    => wp_create_nonce( 'login_armor_admin_action' ),
+					'settings' => admin_url( 'admin.php?page=login-armor&tab=settings' ),
+					'l10n'     => [
+						'title'    => __( 'Simple setup applied', 'login-armor' ),
+						'lead'     => __( 'Here is the state of every protection now, read back from the site. Each name opens the setting it belongs to.', 'login-armor' ),
+						'now'      => __( 'Turned on now', 'login-armor' ),
+						'already'  => __( 'Already on', 'login-armor' ),
+						'partial'  => __( 'Partly on', 'login-armor' ),
+						'failed'   => __( 'Not enabled', 'login-armor' ),
+						'continue' => __( 'Continue to the settings', 'login-armor' ),
+						'working'  => __( 'Applying…', 'login-armor' ),
+						'error'    => __( 'Nothing was applied: the request failed. Your settings are unchanged.', 'login-armor' ),
+					],
+				]
+			);
+		}
+
 		// AI panel STYLES are always loaded: the security briefing on the
 		// Overview always renders a deterministic facts snapshot (with or without
 		// an AI connector), and that snapshot uses ai.css. Without it the facts
@@ -389,9 +426,7 @@ class Admin {
 				'confirmPurge'   => __( 'Delete all logs older than the selected period? This cannot be undone.', 'login-armor' ),
 				'success'        => __( 'Done.', 'login-armor' ),
 				'error'          => __( 'An error occurred. Please try again.', 'login-armor' ),
-				// English → localized map for the toast() helper (admin.js). Keys
-				// are the literal English messages emitted at the call sites; the
-				// JS looks the message up here so toasts honour the site locale.
+				// Admin labels and toast templates keyed by the English fallback.
 				'toasts'         => [
 					'Action failed.'                          => __( 'Action failed.', 'login-armor' ),
 					'Network error.'                          => __( 'Network error.', 'login-armor' ),
@@ -439,8 +474,43 @@ class Admin {
 					'Reset to defaults. New URL emailed to admin.' => __( 'Reset to defaults. New URL emailed to admin.', 'login-armor' ),
 					'Recommended values applied.'             => __( 'Recommended values applied.', 'login-armor' ),
 					'Defaults restored.'                      => __( 'Defaults restored.', 'login-armor' ),
-					'Incident resolved.'                      => __( 'Incident resolved.', 'login-armor' ),
-					'Incident ignored.'                       => __( 'Incident ignored.', 'login-armor' ),
+					'Pause'                               => __( 'Pause', 'login-armor' ),
+					'Resume'                              => __( 'Resume', 'login-armor' ),
+					'Copied!'                             => __( 'Copied!', 'login-armor' ),
+					'Sending...'                          => __( 'Sending...', 'login-armor' ),
+					'Saved.'                              => __( 'Saved.', 'login-armor' ),
+					'Test failed.'                        => __( 'Test failed.', 'login-armor' ),
+					'Some settings failed to save.'       => __( 'Some settings failed to save.', 'login-armor' ),
+					'Subnet blocked.'                     => __( 'Subnet blocked.', 'login-armor' ),
+					'Subnet removed from blocklist.'      => __( 'Subnet removed from blocklist.', 'login-armor' ),
+					'IP unblocked.'                       => __( 'IP unblocked.', 'login-armor' ),
+					'Email sent to %s'                    =>
+						/* translators: %s: Recipient address or administrator label. */
+						__( 'Email sent to %s', 'login-armor' ),
+					'admin'                               => __( 'admin', 'login-armor' ),
+					'Incident %s.'                        =>
+						/* translators: %s: Incident status, resolved or ignored. */
+						__( 'Incident %s.', 'login-armor' ),
+					'resolved'                            => __( 'resolved', 'login-armor' ),
+					'ignored'                             => __( 'ignored', 'login-armor' ),
+					'IP %s added.'                        =>
+						/* translators: %s: IP address. */
+						__( 'IP %s added.', 'login-armor' ),
+					'Purged %s old records.'              =>
+						/* translators: %s: Number of old records deleted. */
+						__( 'Purged %s old records.', 'login-armor' ),
+					'Purged %s old activity records.'     =>
+						/* translators: %s: Number of old activity records deleted. */
+						__( 'Purged %s old activity records.', 'login-armor' ),
+					'Reset OK: %s rows removed.'          =>
+						/* translators: %s: Number of records deleted. */
+						__( 'Reset OK: %s rows removed.', 'login-armor' ),
+					'Reset OK: %s activity rows removed.' =>
+						/* translators: %s: Number of activity records deleted. */
+						__( 'Reset OK: %s activity rows removed.', 'login-armor' ),
+					'HTTP %s OK'                          =>
+						/* translators: %s: HTTP response code. */
+						__( 'HTTP %s OK', 'login-armor' ),
 				],
 				'confirmI18n'    => [
 					'cancel'  => __( 'Cancel', 'login-armor' ),
@@ -866,8 +936,6 @@ class Admin {
 			// Mark the wizard as seen so it never auto-appears again, even if the
 			// admin navigates away without picking a choice.
 			update_option( 'login_armor_onboarded', true );
-			$admin_nonce = wp_create_nonce( 'login_armor_admin_action' );
-			$ajax_url    = admin_url( 'admin-ajax.php' );
 			include LOGIN_ARMOR_DIR . 'admin/views/onboarding.php';
 			return;
 		}
@@ -2231,6 +2299,64 @@ class Admin {
 	}
 
 	/**
+	 * Validate the posted trusted proxies, before the form writes any option.
+	 *
+	 * Two refusals: a line that is neither an address nor a range, named
+	 * instead of being dropped, and a proxy header chosen while no proxy is
+	 * known, which would show every visitor under the address of the proxy.
+	 *
+	 * A site already in that second state, by an import or an older version,
+	 * keeps saving its other settings: refusing would hold back, for example,
+	 * the safelist entry that gets its administrator in again. Nothing about
+	 * its proxies changes, and the answer carries the warning.
+	 *
+	 * @param string $method The IP detection method about to be stored.
+	 * @return array{list:string,warning:string}|\WP_Error
+	 */
+	private static function parse_posted_proxies( string $method ): array|\WP_Error {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The caller verifies the nonce. Only parsed addresses and ranges are kept.
+		$raw    = wp_unslash( $_POST['trusted_proxies'] ?? '' );
+		$parsed = LoginArmor::parse_trusted_proxies( is_string( $raw ) ? $raw : '?' );
+
+		if ( array() !== $parsed['invalid'] ) {
+			$named = array();
+			foreach ( array_slice( $parsed['invalid'], 0, 5 ) as $entry ) {
+				$entry   = sanitize_text_field( $entry );
+				$named[] = '' === $entry ? '?' : $entry;
+			}
+			$more = count( $parsed['invalid'] ) - count( $named );
+			return new \WP_Error(
+				'login_armor_proxies_invalid',
+				sprintf(
+					/* translators: %s: the refused entries as typed, separated by commas. */
+					__( 'The brute-force settings were not saved. In Trusted Proxy IPs, this is not an IP address or a CIDR range: %s. Enter one address or range per line, such as 192.0.2.0/24. A /0 range is always refused.', 'login-armor' ),
+					implode( ', ', $named ) . ( $more > 0 ? ' (+' . $more . ')' : '' )
+				)
+			);
+		}
+
+		$list = implode( "\n", $parsed['valid'] );
+		if ( 'REMOTE_ADDR' === $method || LoginArmor::has_trusted_proxies( $list ) ) {
+			return array(
+				'list'    => $list,
+				'warning' => '',
+			);
+		}
+
+		if ( (string) get_option( 'login_armor_ip_method', 'REMOTE_ADDR' ) === $method && ! LoginArmor::has_trusted_proxies() ) {
+			return array(
+				'list'    => $list,
+				'warning' => __( 'Settings saved, but your visitors are still not identified: the IP detection method reads a proxy header and Trusted Proxy IPs is empty. Add the addresses of your proxy, or choose "Direct connection" if no proxy relays your site.', 'login-armor' ),
+			);
+		}
+
+		return new \WP_Error(
+			'login_armor_proxies_missing',
+			__( 'The brute-force settings were not saved. The chosen IP detection method reads a proxy header: enter at least one address or range of that proxy in Trusted Proxy IPs, or choose "Direct connection" if no proxy relays your site.', 'login-armor' )
+		);
+	}
+
+	/**
 	 * AJAX: save Limit Login settings.
 	 */
 	public function ajax_save_limit_settings(): void {
@@ -2246,17 +2372,20 @@ class Admin {
 		$notify_email     = isset( $_POST['notify_email'] ) ? sanitize_email( wp_unslash( $_POST['notify_email'] ) ) : '';
 		// 2.10.0: syslog lines for fail2ban. Absent (an older view) is silence.
 		$syslog           = isset( $_POST['syslog'] ) ? ( '1' === sanitize_key( wp_unslash( $_POST['syslog'] ) ) ? 1 : 0 ) : null;
-		$trusted_proxies  = isset( $_POST['trusted_proxies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['trusted_proxies'] ) ) : '';
 		// sanitize_key() would lowercase the value and break the allowlist match below: compare uppercased raw input against the allowlist instead.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified in guard_admin_action().
 		$ip_method        = isset( $_POST['ip_method'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_POST['ip_method'] ) ) ) : 'REMOTE_ADDR';
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-		$allowed_methods = [ 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' ];
+		$allowed_methods = [ 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_X_SUCURI_CLIENTIP' ];
 		if ( ! in_array( $ip_method, $allowed_methods, true ) ) {
 			$ip_method = 'REMOTE_ADDR';
 		}
-		$trusted_proxies = LoginArmor::normalize_trusted_proxies( $trusted_proxies );
+		$proxies = self::parse_posted_proxies( $ip_method );
+		if ( is_wp_error( $proxies ) ) {
+			wp_send_json_error( array( 'message' => $proxies->get_error_message() ), 400 );
+		}
+		$trusted_proxies = $proxies['list'];
 
 		// 2.11.0: addresses or ranges. A line that is neither, or a range too
 		// wide, refuses the save before anything is written. The text used
@@ -2289,7 +2418,11 @@ class Admin {
 		update_option( 'login_armor_trusted_proxies', $trusted_proxies, false );
 		LoginArmor::reset_client_ip_cache();
 
-		wp_send_json_success( array( 'saved' => true ) );
+		$answer = array( 'saved' => true );
+		if ( '' !== $proxies['warning'] ) {
+			$answer['warning'] = $proxies['warning'];
+		}
+		wp_send_json_success( $answer );
 	}
 
 	/**
@@ -4455,11 +4588,10 @@ class Admin {
 				'timeout'     => 10,
 				'redirection' => 0,
 				'blocking'    => true,
-				'headers'     => [
+				'headers'     => \LoginArmor\ActivityLog\WebhookDispatcher::dated_headers( $payload ) + [
 					'Content-Type' => 'application/json',
 					'User-Agent'   => 'LoginArmor-Webhook/' . ( defined( 'LOGIN_ARMOR_VERSION' ) ? LOGIN_ARMOR_VERSION : '2.1.1' ) . ' (test)',
 					\LoginArmor\ActivityLog\WebhookDispatcher::SIGNATURE_HEADER => $signature,
-					\LoginArmor\ActivityLog\WebhookDispatcher::TIMESTAMP_HEADER => (string) time(),
 					\LoginArmor\ActivityLog\WebhookDispatcher::EVENT_ID_HEADER  => '0',
 				],
 				'body'        => $payload,

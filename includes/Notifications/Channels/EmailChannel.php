@@ -53,7 +53,11 @@ class EmailChannel implements ChannelInterface {
 		$site_name      = $event['site_name'] ?? '';
 		$is_test        = ! empty( $event['is_test'] );
 		$is_incident    = 'incident_created' === (string) ( $event['event'] ?? 'incident_created' );
-		$title          = ( $event['title'] ?? '' ) !== '' ? (string) $event['title'] : sprintf( '%s Detected', $pattern_label );
+		$title          = ( $event['title'] ?? '' ) !== '' ? (string) $event['title'] : sprintf(
+			/* translators: %s: Name of the detected incident pattern. */
+			__( '%s Detected', 'login-armor' ),
+			$pattern_label
+		);
 
 		$subject_prefix = $is_test ? '[TEST] ' : '';
 		$subject = $is_incident

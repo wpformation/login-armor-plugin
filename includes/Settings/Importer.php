@@ -651,7 +651,7 @@ final class Importer {
 			if ( ! empty( $subnets ) ) {
 				$hit = '';
 				foreach ( $subnets as $entry ) {
-					if ( '' !== $client_ip && LoginArmor::ip_matches_proxy_entry( $client_ip, (string) $entry ) ) {
+					if ( '' !== $client_ip && LoginArmor::ip_matches_entry( $client_ip, (string) $entry ) ) {
 						$hit = (string) $entry;
 						break;
 					}
@@ -674,7 +674,7 @@ final class Importer {
 		if ( isset( $state['entries']['login_armor_ip_method'] ) || isset( $state['entries']['login_armor_trusted_proxies'] ) ) {
 			$method  = (string) self::effective( $state, 'login_armor_ip_method' );
 			$proxies = (array) self::effective( $state, 'login_armor_trusted_proxies' );
-			if ( 'REMOTE_ADDR' !== $method && empty( $proxies ) ) {
+			if ( 'REMOTE_ADDR' !== $method && ! LoginArmor::has_trusted_proxies( implode( "\n", array_map( 'strval', $proxies ) ) ) ) {
 				// One sentence, one home: \LoginArmor\LoginArmor owns client
 				// identity, and the Site Health test says the same thing about
 				// a site that is already in this state.

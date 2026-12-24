@@ -424,7 +424,7 @@ class Commands extends \WP_CLI_Command {
 		}
 
 		if ( $deleted > 0 ) {
-			\WP_CLI::success( sprintf( 'IP %s has been unblocked (%d record%s removed).', $ip, $deleted, $deleted > 1 ? 's' : '' ) );
+			\WP_CLI::success( sprintf( 'IP %s has been unblocked (%d record%s removed).', LimitLogin::lockout_scope( $ip ), $deleted, $deleted > 1 ? 's' : '' ) );
 		} elseif ( '' === $released['subnet'] ) {
 			\WP_CLI::warning( sprintf( 'IP %s was not blocked.', $ip ) );
 		}

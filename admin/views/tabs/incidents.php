@@ -125,29 +125,39 @@ if ( ! function_exists( 'login_armor_is_bot_ua' ) ) {
 	}
 }
 
-/**
- * English-only duration formatter. We deliberately avoid human_time_diff()
- * here because it uses the WP site locale: on a French-configured site
- * that returned "2 secondes" / "1 heure" inside our otherwise-English
- * admin UI. Plugin i18n happens via Lot 19; until then, keep our own
- * strings in one language to avoid a mixed-locale surface.
- */
+/** Compact duration displayed in the incident details and list. */
 if ( ! function_exists( 'login_armor_format_duration_en' ) ) {
 	function login_armor_format_duration_en( int $seconds ): string {
 		$seconds = max( 0, $seconds );
 		if ( $seconds < 60 ) {
-			return 1 === $seconds ? '1 sec' : $seconds . ' sec';
+			return sprintf(
+				/* translators: %d: Number of seconds in the incident window. */
+				_n( '%d sec', '%d sec', $seconds, 'login-armor' ),
+				$seconds
+			);
 		}
 		if ( $seconds < 3600 ) {
 			$m = (int) floor( $seconds / 60 );
-			return 1 === $m ? '1 min' : $m . ' min';
+			return sprintf(
+				/* translators: %d: Number of minutes in the incident window. */
+				_n( '%d min', '%d min', $m, 'login-armor' ),
+				$m
+			);
 		}
 		if ( $seconds < 86400 ) {
 			$h = (int) floor( $seconds / 3600 );
-			return 1 === $h ? '1 hour' : $h . ' hours';
+			return sprintf(
+				/* translators: %d: Number of hours in the incident window. */
+				_n( '%d hour', '%d hours', $h, 'login-armor' ),
+				$h
+			);
 		}
 		$d = (int) floor( $seconds / 86400 );
-		return 1 === $d ? '1 day' : $d . ' days';
+		return sprintf(
+			/* translators: %d: Number of days in the incident window. */
+			_n( '%d day', '%d days', $d, 'login-armor' ),
+			$d
+		);
 	}
 }
 
@@ -472,6 +482,9 @@ if ( $la_incident_id > 0 ) :
 									?>
 									<span class="la-pill__suffix"><?php esc_html_e( 'Auth blocked', 'login-armor' ); ?></span>
 								</span>
+							<?php endif; ?>
+							<?php if ( ! empty( $la_drill_block_status['lockout_scope'] ) ) : ?>
+								<span class="la-mono"><?php echo esc_html( $la_drill_block_status['lockout_scope'] ); ?></span>
 							<?php endif; ?>
 						<?php endif; ?>
 						<?php if ( null !== $la_drill_blocked_sub ) : ?>
@@ -1212,6 +1225,9 @@ $la_obs_url = add_query_arg(
 														?>
 														<span class="la-pill__suffix"><?php esc_html_e( 'Auth blocked', 'login-armor' ); ?></span>
 													</span>
+												<?php endif; ?>
+												<?php if ( ! empty( $la_block_status['lockout_scope'] ) ) : ?>
+													<span class="la-mono"><?php echo esc_html( $la_block_status['lockout_scope'] ); ?></span>
 												<?php endif; ?>
 											<?php endif; ?>
 											<?php if ( null !== $la_blocked_subnet ) : ?>

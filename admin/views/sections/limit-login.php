@@ -114,6 +114,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<select class="la-select" name="ip_method" aria-labelledby="la-lbl-ip-method">
 								<option value="REMOTE_ADDR" <?php selected( $la_ip_method, 'REMOTE_ADDR' ); ?>><?php esc_html_e( 'Direct connection (default)', 'login-armor' ); ?></option>
 								<option value="HTTP_CF_CONNECTING_IP" <?php selected( $la_ip_method, 'HTTP_CF_CONNECTING_IP' ); ?>><?php esc_html_e( 'Behind Cloudflare', 'login-armor' ); ?></option>
+								<option value="HTTP_X_SUCURI_CLIENTIP" <?php selected( $la_ip_method, 'HTTP_X_SUCURI_CLIENTIP' ); ?>><?php esc_html_e( 'Behind Sucuri Firewall', 'login-armor' ); ?></option>
 								<option value="HTTP_X_FORWARDED_FOR" <?php selected( $la_ip_method, 'HTTP_X_FORWARDED_FOR' ); ?>><?php esc_html_e( 'Behind a reverse proxy', 'login-armor' ); ?></option>
 								<option value="HTTP_X_REAL_IP" <?php selected( $la_ip_method, 'HTTP_X_REAL_IP' ); ?>><?php esc_html_e( 'Behind Nginx proxy', 'login-armor' ); ?></option>
 							</select>
@@ -129,6 +130,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 					<h4 class="la-field__label" id="la-lbl-trusted-proxies"><?php esc_html_e( 'Trusted Proxy IPs', 'login-armor' ); ?></h4>
 					<p class="la-field__desc"><?php esc_html_e( 'Required when a proxy header is selected. Enter the immediate proxy IPs or CIDR ranges, one per line. Never enter 0.0.0.0/0 or ::/0.', 'login-armor' ); ?></p>
 					<textarea class="la-textarea" name="trusted_proxies" aria-labelledby="la-lbl-trusted-proxies" placeholder="127.0.0.1&#10;10.0.0.0/24&#10;2001:db8::/48"><?php echo esc_textarea( $la_trusted_proxies ); ?></textarea>
+					<p class="la-field__help">
+						<?php
+						printf(
+							/* translators: %s: Sucuri, linked to its published ranges. "IP Ranges" is the title of a page in English. */
+							esc_html__( 'Copy the ranges from the page of your service, which keeps them up to date: "IP Ranges" on the Cloudflare website, or the documentation of %s. For any other reverse proxy, ask your host. Check them again from time to time.', 'login-armor' ),
+							'<a href="https://docs.sucuri.net/website-firewall/troubleshooting/same-ip-for-all-users/" target="_blank" rel="noopener noreferrer">Sucuri</a>'
+						);
+						?>
+					</p>
 				</div>
 
 				<div class="la-inner-sep"></div>

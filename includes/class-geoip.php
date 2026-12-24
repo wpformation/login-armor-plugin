@@ -187,7 +187,7 @@ class GeoIP {
 	 * @param string $ip IP address.
 	 */
 	private static function cache_key( string $ip ): string {
-		return 'la_geoip_' . hash( 'sha256', $ip );
+		return 'login_armor_geoip_' . hash( 'sha256', $ip );
 	}
 
 	/**
@@ -196,7 +196,7 @@ class GeoIP {
 	 * @param string $ip IP address.
 	 */
 	private static function retry_key( string $ip ): string {
-		return 'la_geoip_retry_' . hash( 'sha256', $ip );
+		return 'login_armor_geoip_retry_' . hash( 'sha256', $ip );
 	}
 
 	/**

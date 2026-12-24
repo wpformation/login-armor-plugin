@@ -26,6 +26,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class SafeUrl {
 
 	/**
+	 * URLs accepted in this request, with the addresses that were checked.
+	 *
+	 * @var array<string,string[]>
+	 */
+	private static array $checked = array();
+
+	/**
 	 * Whether a URL is safe to dispatch to (fails closed).
 	 *
 	 * `wp_http_validate_url()` alone rejects only a few literal IPv4 private
@@ -46,6 +53,7 @@ class SafeUrl {
 	 */
 	public static function is_safe( $url = '' ): bool {
 		$url = (string) $url;
+		unset( self::$checked[ self::key( $url ) ] );
 		if ( '' === $url || 0 !== stripos( $url, 'https://' ) || ! wp_http_validate_url( $url ) ) {
 			return false;
 		}
@@ -67,7 +75,63 @@ class SafeUrl {
 				return false; // Private or reserved target: refuse.
 			}
 		}
+
+		// The request connects to the addresses checked here. Adding the same
+		// callback again replaces it, so it is registered once.
+		self::$checked[ self::key( $url ) ] = $candidates;
+		add_action( 'http_api_curl', array( self::class, 'pin_connection' ), 10, 3 );
 		return true;
+	}
+
+	/**
+	 * Connect to the addresses is_safe() checked, without a second lookup.
+	 *
+	 * The host name of the request is unchanged, so TLS still verifies the
+	 * certificate against it. A URL is_safe() did not accept, or one written
+	 * with a literal address, is left alone. Only the cURL transport of
+	 * WordPress runs this hook.
+	 *
+	 * @param mixed $handle cURL handle, before it is sent.
+	 * @param mixed $args   Request arguments (unused).
+	 * @param mixed $url    Requested URL.
+	 */
+	public static function pin_connection( $handle, $args = array(), $url = '' ): void {
+		$entries = self::resolve_entries( (string) $url );
+		if ( array() !== $entries ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- The WordPress HTTP API has no argument for the address of a connection; this is its own hook on the handle.
+			curl_setopt( $handle, CURLOPT_RESOLVE, $entries );
+		}
+	}
+
+	/**
+	 * CURLOPT_RESOLVE entries of an accepted URL ("host:port:address,address").
+	 *
+	 * @param string $url Requested URL.
+	 * @return string[] Empty when there is nothing to pin.
+	 */
+	private static function resolve_entries( string $url ): array {
+		$addresses = self::$checked[ self::key( $url ) ] ?? array();
+		$host      = (string) wp_parse_url( $url, PHP_URL_HOST );
+		if ( array() === $addresses || filter_var( trim( $host, '[]' ), FILTER_VALIDATE_IP ) ) {
+			return array();
+		}
+		if ( version_compare( (string) ( curl_version()['version'] ?? '0' ), '7.59.0', '<' ) ) {
+			$addresses = array_slice( $addresses, 0, 1 ); // One address per entry before 7.59.
+		}
+		$port = (int) wp_parse_url( $url, PHP_URL_PORT );
+		$tail = ':' . ( $port > 0 ? $port : 443 ) . ':' . implode( ',', $addresses );
+
+		// cURL may drop the final dot of an absolute name before it looks it up.
+		return array_values( array_unique( array( $host . $tail, rtrim( $host, '.' ) . $tail ) ) );
+	}
+
+	/**
+	 * Key of a URL: WordPress lowercases the scheme before it sends.
+	 *
+	 * @param string $url URL.
+	 */
+	private static function key( string $url ): string {
+		return 0 === stripos( $url, 'https:' ) ? 'https:' . substr( $url, 6 ) : $url;
 	}
 
 	/**

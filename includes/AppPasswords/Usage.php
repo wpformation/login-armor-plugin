@@ -297,13 +297,42 @@ final class Usage {
 	/**
 	 * Rows waiting for review, oldest first.
 	 *
+	 * When they do not fit in one pass, the pass starts with one row per
+	 * account, then one per password, the shortest queues first: every account
+	 * gets its turn, whatever the number of rows another one has waiting.
+	 *
 	 * @return array<int,object>
 	 */
 	public static function pending_rows( int $limit ): array {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin table, background review.
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, user_id, uuid, password_name, ip, first_seen, last_route FROM {$wpdb->prefix}login_armor_app_password_usage WHERE state = 'pending' ORDER BY id ASC LIMIT %d", $limit ) );
-		return is_array( $rows ) ? $rows : array();
+		$select = "SELECT id, user_id, uuid, password_name, ip, first_seen, last_route FROM {$wpdb->prefix}login_armor_app_password_usage WHERE state = 'pending'";
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Plugin table, background review; constant SQL.
+		$oldest = $wpdb->get_results( $wpdb->prepare( "$select ORDER BY id ASC LIMIT %d", $limit ) );
+		$oldest = is_array( $oldest ) ? $oldest : array();
+		if ( count( $oldest ) < $limit ) {
+			return $oldest;
+		}
+
+		$heads = array();
+		foreach ( array( 'user_id', 'uuid' ) as $column ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin table, background review.
+			$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT MIN(id) FROM {$wpdb->prefix}login_armor_app_password_usage WHERE state = 'pending' GROUP BY %i ORDER BY COUNT(*) ASC, MIN(id) ASC LIMIT %d", $column, $limit ) );
+			$heads = array_merge( $heads, is_array( $ids ) ? array_map( 'intval', $ids ) : array() );
+		}
+		$heads = array_slice( array_values( array_unique( $heads ) ), 0, $limit );
+		if ( array() === $heads ) {
+			return $oldest;
+		}
+
+		$marks = implode( ', ', array_fill( 0, count( $heads ), '%d' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Plugin table, background review; constant SQL, one placeholder per id.
+		$first = $wpdb->get_results( $wpdb->prepare( "$select AND id IN ( $marks )", ...$heads ) );
+
+		$rows = array_fill_keys( $heads, null );
+		foreach ( array_merge( is_array( $first ) ? $first : array(), $oldest ) as $row ) {
+			$rows[ (int) $row->id ] = $row;
+		}
+		return array_slice( array_values( array_filter( $rows ) ), 0, $limit );
 	}
 
 	/**

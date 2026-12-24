@@ -1413,6 +1413,10 @@ msgstr "Connexion directe (par défaut)"
 msgid "Behind Cloudflare"
 msgstr "Derrière Cloudflare"
 
+#: admin/views/sections/limit-login.php:117
+msgid "Behind Sucuri Firewall"
+msgstr "Derrière le pare-feu Sucuri"
+
 #: admin/views/sections/limit-login.php:113
 msgid "Behind a reverse proxy"
 msgstr "Derrière un proxy inverse"
@@ -1432,6 +1436,24 @@ msgstr ""
 #: admin/views/sections/limit-login.php:126
 msgid "Trusted Proxy IPs"
 msgstr "IP des proxies de confiance"
+
+#. translators: %s: the refused entries as typed, separated by commas.
+#: admin/class-admin.php:2332
+msgid "The brute-force settings were not saved. In Trusted Proxy IPs, this is not an IP address or a CIDR range: %s. Enter one address or range per line, such as 192.0.2.0/24. A /0 range is always refused."
+msgstr "Les réglages de la protection force brute n’ont pas été enregistrés. Dans « IP des proxies de confiance », ceci n’est ni une adresse IP ni une plage CIDR : %s. Saisissez une adresse ou une plage par ligne, par exemple 192.0.2.0/24. Une plage /0 est toujours refusée."
+
+#: admin/class-admin.php:2349
+msgid "Settings saved, but your visitors are still not identified: the IP detection method reads a proxy header and Trusted Proxy IPs is empty. Add the addresses of your proxy, or choose \"Direct connection\" if no proxy relays your site."
+msgstr "Réglages enregistrés, mais vos visiteurs ne sont toujours pas identifiés : la méthode de détection de l’IP lit un en-tête de proxy et « IP des proxies de confiance » est vide. Ajoutez les adresses de votre proxy, ou choisissez « Connexion directe » si aucun proxy ne relaie votre site."
+
+#: admin/class-admin.php:2355
+msgid "The brute-force settings were not saved. The chosen IP detection method reads a proxy header: enter at least one address or range of that proxy in Trusted Proxy IPs, or choose \"Direct connection\" if no proxy relays your site."
+msgstr "Les réglages de la protection force brute n’ont pas été enregistrés. La méthode de détection de l’IP choisie lit un en-tête de proxy : saisissez au moins une adresse ou une plage de ce proxy dans « IP des proxies de confiance », ou choisissez « Connexion directe » si aucun proxy ne relaie votre site."
+
+#. translators: %s: Sucuri, linked to its published ranges. "IP Ranges" is the title of a page in English.
+#: admin/views/sections/limit-login.php:137
+msgid "Copy the ranges from the page of your service, which keeps them up to date: \"IP Ranges\" on the Cloudflare website, or the documentation of %s. For any other reverse proxy, ask your host. Check them again from time to time."
+msgstr "Copiez les plages depuis la page de votre service, qui les tient à jour : « IP Ranges » sur le site de Cloudflare, ou la documentation de %s. Pour tout autre reverse proxy, demandez-les à votre hébergeur. Vérifiez-les de temps en temps."
 
 #: admin/views/sections/limit-login.php:127
 msgid ""
@@ -4975,6 +4997,11 @@ msgstr ""
 "Configurez cette clé sur votre récepteur pour vérifier les signatures HMAC-"
 "SHA256 via l'en-tête X-LoginArmor-Signature."
 
+#. translators: %d: number of minutes. Do not translate the header names.
+#: admin/views/sections/activity-webhook.php:91
+msgid "To check the date of a request too, verify the X-LoginArmor-Signature-V2 header: HMAC-SHA256 of the X-LoginArmor-Timestamp value, a dot, then the raw body. Refuse a date more than %d minutes old."
+msgstr "Pour vérifier aussi la date d’une requête, contrôlez l’en-tête X-LoginArmor-Signature-V2 : HMAC-SHA256 de la valeur de X-LoginArmor-Timestamp, d’un point, puis du corps brut. Refusez une date vieille de plus de %d minutes."
+
 #: admin/views/sections/activity-webhook.php:101
 msgid "Send test event"
 msgstr "Envoyer un évènement test"
@@ -7976,9 +8003,9 @@ msgid "these addresses will never be locked out on this site: "
 msgstr "ces adresses ne seront jamais verrouillées sur ce site : "
 
 #. translators: %s: IP method name
-#: includes/Settings/Importer.php:597
-msgid "%s is read from a proxy header but no trusted proxies are listed: lockouts stay paused until you add your proxy addresses"
-msgstr "%s est lu dans un en-tête de proxy mais aucun proxy de confiance n’est listé : les verrouillages restent en pause tant que vous n’ajoutez pas les adresses de votre proxy"
+#: includes/class-login-armor.php:3092
+msgid "%s is read from a proxy header but no trusted proxies are listed: the header is ignored and all visitors coming through your proxy appear under its address, so one lockout can block every one of them, administrators included, until you add your proxy addresses"
+msgstr "%s est lu dans un en-tête de proxy mais aucun proxy de confiance n’est listé : l’en-tête est ignoré et tous les visiteurs qui passent par votre proxy apparaissent sous son adresse. Un seul verrouillage peut donc les bloquer tous, administrateur compris, tant que vous n’ajoutez pas les adresses de votre proxy"
 
 #: includes/Settings/Importer.php:611
 msgid "request firewall"
@@ -9915,3 +9942,150 @@ msgstr "%s est absent. Login Armor n’a pas pu identifier le serveur web et n�
 #: includes/class-hardening.php:1045
 msgid "Login Armor created %s, but the site then answered with a server error, so it removed the file at once. This server does not accept these .htaccess rules: ask your hosting provider, or leave the setting off."
 msgstr "Login Armor a créé %s, mais le site a ensuite répondu par une erreur serveur : le fichier a donc été retiré aussitôt. Ce serveur n’accepte pas ces règles .htaccess. Demandez à votre hébergeur, ou laissez ce réglage désactivé."
+
+#: admin/class-admin.php:478
+msgid "Resume"
+msgstr "Reprendre"
+
+#: admin/class-admin.php:480
+msgid "Sending..."
+msgstr "Envoi en cours…"
+
+#: admin/class-admin.php:483
+msgid "Some settings failed to save."
+msgstr "Certains réglages n’ont pas pu être enregistrés."
+
+#: admin/class-admin.php:484
+msgid "Subnet blocked."
+msgstr "Sous-réseau bloqué."
+
+#: admin/class-admin.php:485
+msgid "Subnet removed from blocklist."
+msgstr "Sous-réseau retiré de la liste de blocage."
+
+#: admin/class-admin.php:486
+msgid "IP unblocked."
+msgstr "Adresse IP débloquée."
+
+#. translators: %s: Recipient address or administrator label.
+#: admin/class-admin.php:489
+msgid "Email sent to %s"
+msgstr "E-mail envoyé à %s"
+
+#: admin/class-admin.php:490
+msgid "admin"
+msgstr "l’adresse d’administration"
+
+#. translators: %s: Incident status, resolved or ignored.
+#: admin/class-admin.php:493
+msgid "Incident %s."
+msgstr "Incident %s."
+
+#: admin/class-admin.php:494
+msgid "resolved"
+msgstr "résolu"
+
+#: admin/class-admin.php:495
+msgid "ignored"
+msgstr "ignoré"
+
+#. translators: %s: IP address.
+#: admin/class-admin.php:498
+msgid "IP %s added."
+msgstr "Adresse IP %s ajoutée."
+
+#. translators: %s: Number of old records deleted.
+#: admin/class-admin.php:501
+msgid "Purged %s old records."
+msgstr "Anciens enregistrements supprimés : %s."
+
+#. translators: %s: Number of old activity records deleted.
+#: admin/class-admin.php:504
+msgid "Purged %s old activity records."
+msgstr "Anciennes entrées du journal d’activité supprimées : %s."
+
+#. translators: %s: Number of records deleted.
+#: admin/class-admin.php:507
+msgid "Reset OK: %s rows removed."
+msgstr "Réinitialisation réussie. Lignes supprimées : %s."
+
+#. translators: %s: Number of activity records deleted.
+#: admin/class-admin.php:510
+msgid "Reset OK: %s activity rows removed."
+msgstr "Réinitialisation réussie. Entrées du journal d’activité supprimées : %s."
+
+#. translators: %s: HTTP response code.
+#: admin/class-admin.php:513
+msgid "HTTP %s OK"
+msgstr "HTTP %s OK"
+
+#: admin/views/sidebar/activity.php:30
+msgid "Created"
+msgstr "Créé"
+
+#: admin/views/sidebar/activity.php:31
+msgid "Updated"
+msgstr "Mis à jour"
+
+#: admin/views/sidebar/activity.php:32
+msgid "Activated"
+msgstr "Activé"
+
+#: admin/views/sidebar/activity.php:33
+msgid "Deleted"
+msgstr "Supprimé"
+
+#. translators: %d: Number of seconds in the incident window.
+#: admin/views/tabs/incidents.php:135
+msgid "%d sec"
+msgid_plural "%d sec"
+msgstr[0] "%d s"
+msgstr[1] "%d s"
+
+#. translators: %d: Number of hours in the incident window.
+#: admin/views/tabs/incidents.php:151
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "%d heure"
+msgstr[1] "%d heures"
+
+#. translators: %s: Name of the detected incident pattern.
+#: includes/Notifications/Channels/EmailChannel.php:58
+msgid "%s Detected"
+msgstr "Détection de %s"
+
+#: includes/Notifications/Dispatcher.php:427
+msgid "Notifications are disabled."
+msgstr "Les notifications sont désactivées."
+
+#: includes/Notifications/Dispatcher.php:435
+msgid "No webhook URL configured."
+msgstr "Aucune URL de webhook n’est configurée."
+
+#. translators: %s: Notification channel identifier.
+#: includes/Notifications/Dispatcher.php:460
+msgid "Unknown channel: %s"
+msgstr "Canal inconnu : %s"
+
+#: includes/Notifications/Dispatcher.php:472
+msgid "Webhook request failed. Check the URL and try again."
+msgstr "La requête au webhook a échoué. Vérifiez l’URL et réessayez."
+
+#: includes/Notifications/Dispatcher.php:481
+msgid "Test notification sent successfully."
+msgstr "La notification de test a bien été envoyée."
+
+#. translators: %s: Notification channel identifier.
+#: includes/Notifications/Digest.php:361
+msgid "Digest send failed for channel: %s"
+msgstr "Échec de l’envoi du résumé sur le canal : %s"
+
+#. translators: %s: Notification channel identifier.
+#: includes/Notifications/Dispatcher.php:404
+msgid "Send failed for channel: %s"
+msgstr "Échec de l’envoi sur le canal : %s"
+
+#. translators: %s: Notification channel identifier.
+#: includes/Notifications/Dispatcher.php:478
+msgid "Test send failed for channel: %s"
+msgstr "Échec de l’envoi de test sur le canal : %s"

@@ -94,6 +94,22 @@ class PostureAdvisor {
 	}
 
 	/**
+	 * Markup produced by facts_html() and its helpers.
+	 *
+	 * @return array<string,array<string,bool>>
+	 */
+	public static function allowed_html(): array {
+		return array(
+			'div'  => array( 'class' => true ),
+			'span' => array( 'class' => true ),
+			'a'    => array(
+				'class' => true,
+				'href'  => true,
+			),
+		);
+	}
+
+	/**
 	 * Deterministic security facts as safe HTML: shown when the AI layer is NOT
 	 * producing advice (no connector, admin-disabled, or pending approval), so the
 	 * briefing card stays useful without any AI. No PII, no network, all verified.

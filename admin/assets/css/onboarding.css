@@ -1,0 +1,64 @@
+/* The wizard reuses the same shell as every other admin tab: #la-root is
+   the full-bleed gray canvas (min-height:100vh, --la-bg-0) and .la-content
+   supplies the 32px left gutter that clears the WordPress admin menu plus
+   the 1400px column width. We do NOT override the root's width/margin here:
+   doing so previously turned the wizard into a cramped 900px island stuck
+   against the menu. These rules only style the onboarding-specific bits. */
+#la-root .la-onboarding{max-width:1100px;}
+#la-root .la-onboarding__head{margin:0 0 28px;max-width:680px;}
+#la-root .la-onboarding__head h1{font-size:26px;line-height:1.2;margin:0 0 8px;color:#0f172a;}
+#la-root .la-onboarding__head p{font-size:15px;line-height:1.5;color:#475569;}
+/* The two columns are deliberately NOT the same weight: the left one is
+   the only decision this screen carries, the right one is an inventory
+   of the decisions nobody can take for you. A symmetrical pair of
+   buttons read as two equal choices, and the second one only navigated. */
+#la-root .la-onboarding__cards{display:grid;grid-template-columns:1.35fr 1fr;gap:24px;align-items:start;}
+/* An explicit `display` beats the browser's own `[hidden]{display:none}`,
+   which is a one-line rule and loses to any id-qualified selector. The
+   report panel then rendered UNDER the two cards it replaces, with the
+   "Applying" button still on screen: the element answered hidden === true
+   while staying perfectly visible. Seen in a screenshot, not in a check. */
+#la-root .la-onboarding__cards[hidden],
+#la-root .la-onboarding__report[hidden]{display:none;}
+/* minmax(0,1fr), not 1fr: a bare 1fr cannot go under the widest line of
+   a card, and at 320px the two cards were 13px wider than the window. */
+@media(max-width:960px){#la-root .la-onboarding__cards{grid-template-columns:minmax(0,1fr);}}
+#la-root .la-onboarding__card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:28px;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(15,23,42,.04);}
+#la-root .la-onboarding__card--reco{border-color:#fcd34d;box-shadow:0 6px 18px -8px rgba(245,158,11,.4);}
+#la-root .la-onboarding__card--aside{background:#f8fafc;}
+#la-root .la-onboarding__card h2{font-size:18px;margin:0 0 8px;color:#0f172a;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#la-root .la-onboarding__card>p{color:#475569;font-size:13.5px;line-height:1.5;margin:0 0 14px;}
+#la-root .la-onboarding__note{font-size:12.5px;color:#64748b;line-height:1.45;margin:14px 0 16px;}
+#la-root .la-onboarding__btn{margin-top:auto;width:100%;display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:10px;font-size:14px;font-weight:600;border:1px solid transparent;cursor:pointer;text-decoration:none;transition:background .15s;}
+#la-root .la-onboarding__btn--primary{background:#f59e0b;color:#1e293b;}
+#la-root .la-onboarding__btn--primary:hover{background:#d97706;color:#1e293b;}
+#la-root .la-onboarding__btn--primary[disabled]{opacity:.6;cursor:default;}
+#la-root .la-onboarding__btn--neutral{background:#f1f5f9;color:#0f172a;border-color:#e2e8f0;}
+#la-root .la-onboarding__btn--neutral:hover{background:#e2e8f0;color:#0f172a;}
+#la-root .la-onboarding__rec{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:#047857;background:#d1fae5;border-radius:999px;padding:2px 8px;}
+#la-root .la-onboarding__rec--done{color:#1d4ed8;background:#dbeafe;}
+/* One line per protection: what it is, where it lives, what state it is
+   in. The state is a word, never a colour alone: the colour repeats it. */
+#la-root .la-onboarding__list{list-style:none;margin:0 0 4px;padding:0;}
+#la-root .la-onboarding__row{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid #f1f5f9;font-size:13.5px;line-height:1.45;}
+#la-root .la-onboarding__row:last-child{border-bottom:0;}
+#la-root .la-onboarding__row a{color:#0f172a;text-decoration:none;font-weight:600;border-bottom:1px solid #cbd5e1;}
+#la-root .la-onboarding__row a:hover{color:#b45309;border-bottom-color:#b45309;}
+#la-root .la-onboarding__detail{color:#64748b;font-size:12.5px;}
+#la-root .la-onboarding__chip{margin-left:auto;flex:none;font-size:11px;font-weight:700;letter-spacing:.02em;border-radius:999px;padding:3px 9px;white-space:nowrap;}
+#la-root .la-onboarding__chip--on{color:#047857;background:#d1fae5;}
+#la-root .la-onboarding__chip--now{color:#047857;background:#d1fae5;}
+#la-root .la-onboarding__chip--todo{color:#475569;background:#e2e8f0;}
+#la-root .la-onboarding__chip--partial{color:#92400e;background:#fef3c7;}
+#la-root .la-onboarding__chip--off{color:#334155;background:#e2e8f0;}
+#la-root .la-onboarding__chip--failed{color:#b91c1c;background:#fee2e2;}
+#la-root .la-onboarding__done{margin:6px 0 0;padding:12px 14px;border-radius:10px;background:#d1fae5;color:#065f46;font-size:13px;line-height:1.45;font-weight:600;}
+#la-root .la-onboarding__error{margin:0 0 14px;padding:12px 14px;border-radius:10px;background:#fee2e2;color:#991b1b;font-size:13px;line-height:1.45;}
+#la-root .la-onboarding__skip{margin-top:24px;}
+#la-root .la-onboarding__skip a{color:#475569;font-size:13px;}
+#la-root .la-onboarding__report{border:1px solid #a7f3d0;border-radius:14px;background:#fff;padding:28px;max-width:720px;box-shadow:0 6px 18px -8px rgba(5,150,105,.35);}
+#la-root .la-onboarding__report:focus{outline:2px solid #f59e0b;outline-offset:3px;}
+#la-root .la-onboarding__report h2{font-size:18px;margin:0 0 8px;color:#0f172a;}
+#la-root .la-onboarding__report>p{color:#475569;font-size:13.5px;line-height:1.5;margin:0 0 14px;}
+#la-root .la-onboarding__report .la-onboarding__btn{margin-top:18px;}
+@media(max-width:480px){#la-root .la-onboarding__card,#la-root .la-onboarding__report{padding:20px;}}

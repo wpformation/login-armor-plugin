@@ -414,7 +414,7 @@ class BreachCheck {
 		$prefix = substr( $hash, 0, 5 );
 		$suffix = substr( $hash, 5 );
 
-		$cache_key = 'la_breach_pwd_' . hash( 'sha256', $prefix );
+		$cache_key = 'login_armor_breach_pwd_' . hash( 'sha256', $prefix );
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached && is_string( $cached ) ) {
 			return self::match_suffix( $cached, $suffix );
@@ -521,7 +521,7 @@ class BreachCheck {
 			return null;
 		}
 
-		$cache_key = 'la_breach_email_' . hash( 'sha256', $email );
+		$cache_key = 'login_armor_breach_email_' . hash( 'sha256', $email );
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached && is_array( $cached ) ) {
 			return $cached;

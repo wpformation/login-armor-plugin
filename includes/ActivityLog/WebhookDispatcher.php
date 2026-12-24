@@ -31,6 +31,9 @@ class WebhookDispatcher {
     public const DEAD_NOTICE_THRESHOLD  = 5;
     public const CRON_HOOK_DISPATCH     = 'login_armor_webhook_dispatch';
 
+	/** Signature of the timestamp and the body. The first header signs the body alone and stays as it is for existing receivers. */
+	public const SIGNATURE_V2_HEADER = 'X-LoginArmor-Signature-V2';
+
     /**
      * Register hooks. Called from ActivityLog::init_loggers().
      */
@@ -152,6 +155,22 @@ class WebhookDispatcher {
         $secret = $secret ?? self::get_secret();
         return 'sha256=' . hash_hmac( 'sha256', $raw_body, $secret );
     }
+
+	/**
+	 * Timestamp header of one send, and the signature that covers it.
+	 *
+	 * Computed at each send, never stored: a retry carries its own date.
+	 *
+	 * @param string $raw_body The exact bytes that will be POSTed.
+	 * @return array<string,string>
+	 */
+	public static function dated_headers( string $raw_body ): array {
+		$timestamp = (string) time();
+		return array(
+			self::TIMESTAMP_HEADER    => $timestamp,
+			self::SIGNATURE_V2_HEADER => self::sign( $timestamp . '.' . $raw_body ),
+		);
+	}
 
     /**
      * Enqueue an event for async webhook delivery. Hook callback.
@@ -280,12 +299,11 @@ class WebhookDispatcher {
                 'timeout'     => self::POST_TIMEOUT,
                 'redirection' => 0,
                 'blocking'    => true,
-                'headers'     => [
+                'headers'     => self::dated_headers( (string) $row->payload ) + [
                     'Content-Type'         => 'application/json',
                     'User-Agent'           => 'LoginArmor-Webhook/' . ( defined( 'LOGIN_ARMOR_VERSION' ) ? LOGIN_ARMOR_VERSION : '2.1.1' ) . ' (+https://wpformation.com/login-armor)',
                     self::EVENT_ID_HEADER  => (string) $row->id,
                     self::SIGNATURE_HEADER => 'sha256=' . $row->signature,
-                    self::TIMESTAMP_HEADER => (string) time(),
                 ],
                 'body'        => $row->payload,
             ] );

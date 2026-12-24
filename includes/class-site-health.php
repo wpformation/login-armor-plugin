@@ -277,7 +277,7 @@ final class SiteHealth {
 			);
 		}
 
-		if ( 'REMOTE_ADDR' !== $method && 0 === $proxies ) {
+		if ( 'REMOTE_ADDR' !== $method && ! LoginArmor::has_trusted_proxies() ) {
 			return self::result(
 				$id,
 				__( 'Login Armor cannot identify your visitors', 'login-armor' ),

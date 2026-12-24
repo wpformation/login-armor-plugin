@@ -398,7 +398,13 @@ class Dispatcher {
 		$success = $channel->send( $event, $webhook_url, false );
 
 		if ( ! $success ) {
-			self::store_error( 'Send failed for channel: ' . $channel_key );
+			self::store_error(
+				sprintf(
+					/* translators: %s: Notification channel identifier. */
+					__( 'Send failed for channel: %s', 'login-armor' ),
+					$channel_key
+				)
+			);
 			return;
 		}
 
@@ -422,12 +428,18 @@ class Dispatcher {
 		$webhook_url = (string) get_option( 'login_armor_notif_webhook_url', '' );
 
 		if ( 'disabled' === $channel_key ) {
-			return [ 'success' => false, 'message' => 'Notifications are disabled.' ];
+			return [
+				'success' => false,
+				'message' => __( 'Notifications are disabled.', 'login-armor' ),
+			];
 		}
 
 		// Email channel uses admin_email as fallback - URL is optional.
 		if ( 'email' !== $channel_key && '' === $webhook_url ) {
-			return [ 'success' => false, 'message' => 'No webhook URL configured.' ];
+			return [
+				'success' => false,
+				'message' => __( 'No webhook URL configured.', 'login-armor' ),
+			];
 		}
 
 		$instance = new self();
@@ -447,20 +459,39 @@ class Dispatcher {
 		$channel = $instance->load_channel( $channel_key );
 
 		if ( null === $channel ) {
-			return [ 'success' => false, 'message' => 'Unknown channel: ' . $channel_key ];
+			return [
+				'success' => false,
+				'message' => sprintf(
+					/* translators: %s: Notification channel identifier. */
+					__( 'Unknown channel: %s', 'login-armor' ),
+					$channel_key
+				),
+			];
 		}
 
 		$success = $channel->send( $event, $webhook_url, true );
 
 		if ( ! $success ) {
-			self::store_error( 'Test send failed for channel: ' . $channel_key );
-			return [ 'success' => false, 'message' => 'Webhook request failed. Check the URL and try again.' ];
+			self::store_error(
+				sprintf(
+					/* translators: %s: Notification channel identifier. */
+					__( 'Test send failed for channel: %s', 'login-armor' ),
+					$channel_key
+				)
+			);
+			return [
+				'success' => false,
+				'message' => __( 'Webhook request failed. Check the URL and try again.', 'login-armor' ),
+			];
 		}
 
 		// Clear last error on successful test.
 		delete_option( 'login_armor_last_notif_error' );
 
-		return [ 'success' => true, 'message' => 'Test notification sent successfully.' ];
+		return [
+			'success' => true,
+			'message' => __( 'Test notification sent successfully.', 'login-armor' ),
+		];
 	}
 
 	/**
